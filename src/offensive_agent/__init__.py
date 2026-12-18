@@ -1,0 +1,3 @@
+"""Evidence-grounded autonomous offensive-agent core."""
+
+__version__ = "0.1.0"
