@@ -25,9 +25,9 @@ class CliTest(unittest.TestCase):
                         "--objective",
                         "정보 탈취",
                         "--seed",
-                        "10.20.0.0/24",
+                        "192.0.2.0/24",
                         "--scope",
-                        "10.20.0.0/24",
+                        "192.0.2.0/24",
                     ]
                 )
             self.assertEqual(result, 0)
@@ -67,7 +67,7 @@ class CliTest(unittest.TestCase):
                         "--seed",
                         "10.21.0.0/24",
                         "--scope",
-                        "10.20.0.0/24",
+                        "192.0.2.0/24",
                     ]
                 )
             self.assertEqual(result, 2)

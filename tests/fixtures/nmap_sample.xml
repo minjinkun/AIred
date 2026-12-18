@@ -2,7 +2,7 @@
 <nmaprun scanner="nmap">
   <host>
     <status state="up" reason="syn-ack"/>
-    <address addr="10.20.0.15" addrtype="ipv4"/>
+    <address addr="192.0.2.15" addrtype="ipv4"/>
     <hostnames><hostname name="shop.lab" type="PTR"/></hostnames>
     <ports>
       <port protocol="tcp" portid="22">

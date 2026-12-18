@@ -1,1 +1,1 @@
-{"url":"http://10.20.0.15:8080","host":"10.20.0.15","port":"8080","status_code":200,"title":"Lab Shop","webserver":"nginx","tech":["nginx","React"],"content_type":"text/html"}
+{"url":"http://192.0.2.15:8080","host":"192.0.2.15","port":"8080","status_code":200,"title":"Lab Shop","webserver":"nginx","tech":["nginx","React"],"content_type":"text/html"}

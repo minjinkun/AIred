@@ -29,7 +29,7 @@ PYTHONPATH=src python3 -m offensive_agent doctor
 PYTHONPATH=src python3 -m offensive_agent \
   --db var/state.db --artifacts var/artifacts \
   init --objective 정보_탈취 \
-  --seed 10.20.0.0/24 --scope 10.20.0.0/24
+  --seed 192.0.2.0/24 --scope 192.0.2.0/24
 ```
 
 `init`이 출력한 mission ID로 한 단계 또는 여러 단계를 실행한다.

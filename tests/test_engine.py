@@ -25,7 +25,7 @@ class FixtureDiscoveryAdapter(ToolAdapter):
 
     def build_command(self, action: Action) -> tuple[str, ...]:
         del action
-        return (self.binary, "-c", "print('10.20.0.15')")
+        return (self.binary, "-c", "print('192.0.2.15')")
 
     def parse(
         self,
@@ -78,7 +78,7 @@ class FixtureHttpAdapter(ToolAdapter):
     ) -> list[ObservationEvent]:
         del stderr
         url = stdout.decode().strip()
-        service_key = "service:tcp:10.20.0.15:8080"
+        service_key = "service:tcp:192.0.2.15:8080"
         endpoint_key = f"endpoint:{url}"
         return [
             ObservationEvent(
@@ -86,7 +86,7 @@ class FixtureHttpAdapter(ToolAdapter):
                 source_tool=self.tool_name,
                 asset_type="endpoint",
                 asset_key=endpoint_key,
-                facts={"url": url, "host": "10.20.0.15", "port": 8080},
+                facts={"url": url, "host": "192.0.2.15", "port": 8080},
                 evidence_id=evidence_id,
                 relations=(Relation(service_key, "serves", endpoint_key),),
             )
@@ -101,8 +101,8 @@ class EngineIntegrationTest(unittest.TestCase):
                 mission = Mission.create(Objective.INFORMATION_THEFT)
                 policy = ArenaPolicy(
                     mission_id=mission.mission_id,
-                    seed_targets=("10.20.0.0/24",),
-                    allowed_targets=("10.20.0.0/24",),
+                    seed_targets=("192.0.2.0/24",),
+                    allowed_targets=("192.0.2.0/24",),
                     max_tool_runs=2,
                 )
                 store.create_mission(mission, policy)
@@ -117,7 +117,7 @@ class EngineIntegrationTest(unittest.TestCase):
                 self.assertEqual(discovery.state, "succeeded")
                 self.assertEqual(discovery.event_count, 2)
                 assets = store.list_assets(mission.mission_id)
-                self.assertEqual(assets[0]["asset_key"], "host:10.20.0.15")
+                self.assertEqual(assets[0]["asset_key"], "host:192.0.2.15")
                 evidence_directory = (
                     root / "artifacts" / mission.mission_id / discovery.job_id
                 )
@@ -129,7 +129,7 @@ class EngineIntegrationTest(unittest.TestCase):
                 self.assertEqual(fingerprint.event_count, 1)
                 endpoint = store.list_assets(mission.mission_id, "endpoint")[0]
                 self.assertEqual(
-                    endpoint["asset_key"], "endpoint:http://10.20.0.15:8080"
+                    endpoint["asset_key"], "endpoint:http://192.0.2.15:8080"
                 )
 
                 complete = engine.step(mission.mission_id)

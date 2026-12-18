@@ -26,8 +26,8 @@ class StoragePlannerTest(unittest.TestCase):
         self.mission = Mission.create(Objective.INFORMATION_THEFT)
         self.policy = ArenaPolicy(
             mission_id=self.mission.mission_id,
-            seed_targets=("10.20.0.0/24",),
-            allowed_targets=("10.20.0.0/24",),
+            seed_targets=("192.0.2.0/24",),
+            allowed_targets=("192.0.2.0/24",),
         )
         self.store.create_mission(self.mission, self.policy)
 
@@ -68,14 +68,14 @@ class StoragePlannerTest(unittest.TestCase):
                     mission_id=self.mission.mission_id,
                     source_tool="nmap",
                     asset_type="service",
-                    asset_key="service:tcp:10.20.0.15:8080",
-                    facts={"host": "10.20.0.15", "port": 8080, "name": "http-proxy"},
+                    asset_key="service:tcp:192.0.2.15:8080",
+                    facts={"host": "192.0.2.15", "port": 8080, "name": "http-proxy"},
                     evidence_id=artifact.evidence_id,
                     relations=(
                         Relation(
-                            "host:10.20.0.15",
+                            "host:192.0.2.15",
                             "exposes",
-                            "service:tcp:10.20.0.15:8080",
+                            "service:tcp:192.0.2.15:8080",
                         ),
                     ),
                 )
@@ -84,7 +84,7 @@ class StoragePlannerTest(unittest.TestCase):
 
         second = planner.next_action(self.store, self.mission.mission_id, self.policy)
         self.assertEqual(second.capability, "fingerprint_http")
-        self.assertEqual(second.target, "10.20.0.15:8080")
+        self.assertEqual(second.target, "192.0.2.15:8080")
 
     def test_asset_projection_merges_evidence(self) -> None:
         job = ToolJob(
@@ -93,7 +93,7 @@ class StoragePlannerTest(unittest.TestCase):
             capability="test",
             tool_name="fixture",
             action_fingerprint="fingerprint",
-            target="10.20.0.15",
+            target="192.0.2.15",
             command=("fixture",),
             status=JobStatus.RUNNING,
             started_at=utc_now(),
@@ -116,7 +116,7 @@ class StoragePlannerTest(unittest.TestCase):
                         mission_id=self.mission.mission_id,
                         source_tool="fixture",
                         asset_type="host",
-                        asset_key="host:10.20.0.15",
+                        asset_key="host:192.0.2.15",
                         facts={"round": index},
                         evidence_id=artifact.evidence_id,
                     )
