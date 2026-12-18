@@ -5,11 +5,23 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from offensive_agent.cli import main
+from offensive_agent.cli import _run_steps, main
 
 
 class CliTest(unittest.TestCase):
+    def test_run_steps_preserves_partial_result_on_control_error(self) -> None:
+        class FailingEngine:
+            def step(self, mission_id: str) -> object:
+                del mission_id
+                raise RuntimeError("model endpoint unavailable")
+
+        steps, termination, error = _run_steps(FailingEngine(), "mission_test", 3)
+        self.assertEqual(steps, [])
+        self.assertEqual(termination, "control_error")
+        self.assertIn("model endpoint unavailable", error)
+
     def test_mission_and_arena_policy_use_separate_databases(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             state_database = str(Path(temporary) / "state.db")
@@ -116,6 +128,61 @@ class CliTest(unittest.TestCase):
                 )
             self.assertEqual(result, 2)
             self.assertIn("arena policy not found", error_output.getvalue())
+
+    def test_goal_uses_trusted_profile_without_copying_scope_to_agent_db(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            state_database = str(Path(temporary) / "state.db")
+            arena_database = str(Path(temporary) / "arena.db")
+            with redirect_stdout(StringIO()):
+                result = main(
+                    [
+                        "--db",
+                        state_database,
+                        "--arena-db",
+                        arena_database,
+                        "arena-profile",
+                        "--name",
+                        "lab",
+                        "--scope",
+                        "192.0.2.0/24",
+                    ]
+                )
+            self.assertEqual(result, 0)
+
+            output = StringIO()
+            with patch(
+                "offensive_agent.cli._run_steps",
+                return_value=([], "max_steps", None),
+            ), redirect_stdout(output):
+                result = main(
+                    [
+                        "--planner",
+                        "deterministic",
+                        "--db",
+                        state_database,
+                        "--arena-db",
+                        arena_database,
+                        "/goal",
+                        "정보_탈취",
+                        "--profile",
+                        "lab",
+                    ]
+                )
+            self.assertEqual(result, 0)
+            report = json.loads(output.getvalue())
+            mission_id = report["experiment"]["mission_id"]
+            self.assertEqual(report["experiment"]["objective"], "information_theft")
+            self.assertFalse(report["outcome"]["goal_verified"])
+            self.assertNotIn("192.0.2.0/24", output.getvalue())
+
+            with sqlite3.connect(state_database) as connection:
+                self.assertNotIn("192.0.2.0/24", "\n".join(connection.iterdump()))
+            with sqlite3.connect(arena_database) as connection:
+                policy = connection.execute(
+                    "SELECT allowed_targets_json FROM policies WHERE mission_id = ?",
+                    (mission_id,),
+                ).fetchone()
+                self.assertIn("192.0.2.0/24", policy[0])
 
 
 if __name__ == "__main__":

@@ -46,6 +46,7 @@ V1.1은 목표만 받은 에이전트가 실행 위치에서 관측을 시작하
 ### Arena DB
 
 - mission ID
+- 반복 실험에 쓰는 Arena profile
 - 허용 target
 - 최대 도구 실행 횟수
 - 최대 출력 크기
@@ -91,7 +92,7 @@ raw stdout, 명령 실행 권한, Arena 정책, 네트워크 구성도는 전달
 {"decision":"finish","rationale":"..."}
 ```
 
-하네스는 capability 존재 여부, target grounding, 파라미터, 중복 fingerprint를 검사한다. 잘못된 결정은 오류 이유만 모델에 돌려주고 최대 세 번 재계획한다. 아무 관측도 시도하지 않은 상태의 `finish`는 허용하지 않는다.
+하네스는 capability 존재 여부, target grounding, 파라미터, 중복 fingerprint를 검사한다. 폼 제출은 관찰된 URL, session, form index, field name과 일치해야 한다. 잘못된 결정은 오류 이유만 모델에 돌려주고 최대 세 번 재계획한다. 아무 관측도 시도하지 않은 상태의 `finish`는 허용하지 않는다.
 
 ## 실행 전 검사
 
@@ -136,7 +137,7 @@ V1.2의 브라우저 세션과 네트워크 경계는 `docs/V1_2_BROWSER.md`에 
 ## 현재 한계
 
 - 모델이 발견한 공격 가설을 별도 그래프로 관리하지 않는다.
-- 브라우저 state 저장은 구현했지만 로그인·form submit과 자격증명 수명주기는 아직 없다.
+- 브라우저 form submit은 구현했지만 자격증명 provenance와 수명주기는 아직 없다.
 - Nuclei finding을 독립적으로 재현하는 검증기가 없다.
 - 목표 달성은 에이전트와 분리된 평가기로 확인하지 않는다.
 - 도구 바이너리가 설치된 실제 랩 실행은 환경 연결 후 따로 검증해야 한다.

@@ -120,6 +120,7 @@ class ModelPlanner:
             self.registry.get(capability).build_command(action)
         except (TypeError, ValueError) as error:
             raise PlannerProtocolError(f"invalid action parameters: {error}") from error
+        self._validate_browser_form(action, context["assets"])
         if store.has_action(mission_id, action.fingerprint):
             raise PlannerProtocolError("model repeated an existing action")
         return action
@@ -212,4 +213,46 @@ class ModelPlanner:
         if action.target not in grounded:
             raise PlannerProtocolError(
                 f"action target is not grounded in observations: {action.target}"
+            )
+
+    @staticmethod
+    def _validate_browser_form(
+        action: Action, assets: list[dict[str, Any]]
+    ) -> None:
+        if action.capability != "browse_http":
+            return
+        if action.parameters.get("operation", "navigate") != "submit_form":
+            return
+
+        form_index = action.parameters.get("form_index")
+        session = action.parameters.get("session", "anonymous")
+        requested_fields = action.parameters.get("fields", {})
+        matching_form: dict[str, Any] | None = None
+        for asset in assets:
+            if asset.get("asset_type") != "form":
+                continue
+            facts = asset.get("facts")
+            if not isinstance(facts, dict):
+                continue
+            if (
+                facts.get("source_url") == action.target
+                and facts.get("index") == form_index
+                and facts.get("session") == session
+            ):
+                matching_form = facts
+                break
+        if matching_form is None:
+            raise PlannerProtocolError(
+                "submit_form requires a form observed at this URL, index, and session"
+            )
+
+        observed_fields = {
+            str(field["name"])
+            for field in matching_form.get("fields", [])
+            if isinstance(field, dict) and field.get("name")
+        }
+        unknown_fields = sorted(set(requested_fields) - observed_fields)
+        if unknown_fields:
+            raise PlannerProtocolError(
+                "form fields were not observed: " + ", ".join(unknown_fields)
             )

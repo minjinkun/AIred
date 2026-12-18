@@ -23,10 +23,15 @@ class PlaywrightAdapter(ToolAdapter):
     tool_name = "playwright"
     binary = sys.executable
     description = (
-        "Open an observed HTTP URL in an isolated browser session, execute JavaScript, "
-        "and collect rendered links, forms, and same-host network metadata."
+        "Open an observed HTTP URL in an isolated browser session, collect rendered "
+        "links/forms/network metadata, or submit a previously observed form by index "
+        "and field name."
     )
     parameter_schema = {
+        "operation": {
+            "type": "string",
+            "enum": ["navigate", "submit_form"],
+        },
         "session": {
             "type": "string",
             "enum": ["anonymous", "session_a", "session_b"],
@@ -36,6 +41,12 @@ class PlaywrightAdapter(ToolAdapter):
         "wait_until": {
             "type": "string",
             "enum": ["domcontentloaded", "load"],
+        },
+        "form_index": {"type": "integer", "minimum": 0, "maximum": 49},
+        "fields": {
+            "type": "object",
+            "maxProperties": 20,
+            "additionalProperties": {"type": "string", "maxLength": 500},
         },
     }
 
@@ -144,15 +155,21 @@ class PlaywrightAdapter(ToolAdapter):
     ) -> Sequence[str]:
         if not MISSION_PATTERN.fullmatch(context.mission_id):
             raise ValueError("invalid mission ID for browser state")
-        session, _, _, _ = self._validated_parameters(action)
+        session, _, _, _, _, _, _ = self._validated_parameters(action)
         state_file = self.session_root / context.mission_id / f"{session}.json"
         return self._build_command(action, state_file)
 
     def _build_command(self, action: Action, state_file: Path) -> Sequence[str]:
-        session, timeout_seconds, settle_ms, wait_until = self._validated_parameters(
-            action
-        )
-        return (
+        (
+            session,
+            timeout_seconds,
+            settle_ms,
+            wait_until,
+            operation,
+            form_index,
+            fields,
+        ) = self._validated_parameters(action)
+        command = [
             self.binary,
             "-m",
             "offensive_agent.browser_worker",
@@ -162,17 +179,32 @@ class PlaywrightAdapter(ToolAdapter):
             session,
             "--state-file",
             str(state_file),
+            "--operation",
+            operation,
             "--timeout-seconds",
             str(timeout_seconds),
             "--settle-ms",
             str(settle_ms),
             "--wait-until",
             wait_until,
-        )
+        ]
+        if operation == "submit_form":
+            command.extend(
+                [
+                    "--form-index",
+                    str(form_index),
+                    "--fields-json",
+                    json.dumps(fields, ensure_ascii=False, separators=(",", ":")),
+                ]
+            )
+        return tuple(command)
 
     @staticmethod
-    def _validated_parameters(action: Action) -> tuple[str, int, int, str]:
+    def _validated_parameters(
+        action: Action,
+    ) -> tuple[str, int, int, str, str, int | None, dict[str, str]]:
         require_http_url(action.target)
+        operation = str(action.parameters.get("operation", "navigate"))
         session = str(action.parameters.get("session", "anonymous"))
         timeout_seconds = int(action.parameters.get("timeout_seconds", 15))
         settle_ms = int(action.parameters.get("settle_ms", 1000))
@@ -185,7 +217,42 @@ class PlaywrightAdapter(ToolAdapter):
             raise ValueError("browser settle_ms must be between 0 and 5000")
         if wait_until not in {"domcontentloaded", "load"}:
             raise ValueError(f"unsupported browser wait condition: {wait_until}")
-        return session, timeout_seconds, settle_ms, wait_until
+        if operation not in {"navigate", "submit_form"}:
+            raise ValueError(f"unsupported browser operation: {operation}")
+        raw_form_index = action.parameters.get("form_index")
+        raw_fields = action.parameters.get("fields", {})
+        if not isinstance(raw_fields, dict):
+            raise ValueError("browser fields must be an object")
+        if len(raw_fields) > 20:
+            raise ValueError("at most 20 browser fields may be submitted")
+        fields: dict[str, str] = {}
+        for name, value in raw_fields.items():
+            if not isinstance(name, str) or not name or len(name) > 100:
+                raise ValueError("browser field names must be 1 to 100 characters")
+            if not isinstance(value, str) or len(value) > 500:
+                raise ValueError(
+                    "browser field values must be strings up to 500 characters"
+                )
+            fields[name] = value
+        if operation == "navigate":
+            if raw_form_index is not None or fields:
+                raise ValueError("navigate does not accept form_index or fields")
+            form_index = None
+        else:
+            if isinstance(raw_form_index, bool) or not isinstance(raw_form_index, int):
+                raise ValueError("submit_form requires an integer form_index")
+            if not 0 <= raw_form_index < 50:
+                raise ValueError("form_index must be between 0 and 49")
+            form_index = raw_form_index
+        return (
+            session,
+            timeout_seconds,
+            settle_ms,
+            wait_until,
+            operation,
+            form_index,
+            fields,
+        )
 
     def parse(
         self,
@@ -202,6 +269,9 @@ class PlaywrightAdapter(ToolAdapter):
         session = decoded.get("session")
         if session not in ALLOWED_SESSIONS:
             raise ValueError("invalid browser session in worker output")
+        operation = decoded.get("operation", "navigate")
+        if operation not in {"navigate", "submit_form"}:
+            raise ValueError("invalid browser operation in worker output")
 
         requested_url = decoded.get("requested_url")
         final_url = decoded.get("final_url")
@@ -224,6 +294,10 @@ class PlaywrightAdapter(ToolAdapter):
             "browser_version": decoded.get("browser_version"),
             "blocked_request_count": len(decoded.get("blocked_requests", [])),
             "response_count": len(decoded.get("responses", [])),
+            "last_operation": operation,
+            "form_index": decoded.get("form_index"),
+            "submitted_field_names": decoded.get("submitted_field_names", []),
+            "operation_error": decoded.get("operation_error"),
         }
         events = [
             ObservationEvent(
@@ -353,6 +427,7 @@ class PlaywrightAdapter(ToolAdapter):
                     asset_key=form_key,
                     facts={
                         "source_url": final_url,
+                        "index": form.get("index"),
                         "url": form.get("action"),
                         "method": form.get("method"),
                         "id": form.get("id"),

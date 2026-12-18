@@ -16,6 +16,7 @@ from offensive_agent.adapters.url_target import require_http_url
 
 SESSION_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 LOCAL_SCHEMES = {"about", "blob", "data"}
+ALLOWED_OPERATIONS = {"navigate", "submit_form"}
 
 
 def same_host(url: str, allowed_host: str) -> bool:
@@ -49,6 +50,33 @@ def truncate_utf8(value: str, max_bytes: int) -> str:
     if len(encoded) <= max_bytes:
         return value
     return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def parse_form_fields(raw: str) -> dict[str, str]:
+    try:
+        decoded = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise ValueError("form fields must be a JSON object") from error
+    if not isinstance(decoded, dict):
+        raise ValueError("form fields must be a JSON object")
+    if len(decoded) > 20:
+        raise ValueError("at most 20 form fields may be submitted")
+    fields: dict[str, str] = {}
+    for name, value in decoded.items():
+        if not isinstance(name, str) or not name or len(name) > 100:
+            raise ValueError("form field names must be 1 to 100 characters")
+        if not isinstance(value, str) or len(value) > 500:
+            raise ValueError("form field values must be strings up to 500 characters")
+        fields[name] = value
+    return fields
+
+
+def validate_observed_fields(
+    fields: dict[str, str], observed_names: set[str]
+) -> None:
+    unknown = sorted(set(fields) - observed_names)
+    if unknown:
+        raise ValueError(f"form fields were not observed: {', '.join(unknown)}")
 
 
 def load_storage_state(path: Path) -> tuple[dict[str, Any] | None, str | None]:
@@ -96,6 +124,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--url", required=True)
     parser.add_argument("--session", required=True)
     parser.add_argument("--state-file", required=True)
+    parser.add_argument(
+        "--operation", choices=("navigate", "submit_form"), default="navigate"
+    )
+    parser.add_argument("--form-index", type=int)
+    parser.add_argument("--fields-json", default="{}")
     parser.add_argument("--timeout-seconds", type=int, default=15)
     parser.add_argument("--settle-ms", type=int, default=1000)
     parser.add_argument(
@@ -114,6 +147,14 @@ def run_browser(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("browser timeout must be between 1 and 30 seconds")
     if not 0 <= args.settle_ms <= 5000:
         raise ValueError("browser settle_ms must be between 0 and 5000")
+    fields = parse_form_fields(args.fields_json)
+    if args.operation not in ALLOWED_OPERATIONS:
+        raise ValueError("unsupported browser operation")
+    if args.operation == "navigate":
+        if args.form_index is not None or fields:
+            raise ValueError("navigate does not accept form_index or fields")
+    elif args.form_index is None or not 0 <= args.form_index < 50:
+        raise ValueError("submit_form requires form_index between 0 and 49")
 
     try:
         from playwright.sync_api import sync_playwright
@@ -126,6 +167,8 @@ def run_browser(args: argparse.Namespace) -> dict[str, Any]:
     responses: list[dict[str, Any]] = []
     blocked_requests: list[str] = []
     navigation_error: str | None = None
+    operation_error: str | None = None
+    submitted_field_names: list[str] = []
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, channel="chromium")
@@ -189,6 +232,74 @@ def run_browser(args: argparse.Namespace) -> dict[str, Any]:
         except Exception as error:
             navigation_error = f"{type(error).__name__}: {error}"[:500]
 
+        if args.operation == "submit_form" and navigation_error is None:
+            try:
+                form_locator = page.locator("form").nth(args.form_index)
+                if args.form_index >= page.locator("form").count():
+                    raise ValueError("observed form index is no longer present")
+                controls = form_locator.locator("[name]").all()
+                control_data = [
+                    control.evaluate(
+                        """element => ({
+                            name: element.getAttribute('name'),
+                            tag: element.tagName.toLowerCase(),
+                            type: (element.getAttribute('type') || '').toLowerCase()
+                        })"""
+                    )
+                    for control in controls
+                ]
+                observed_names = {
+                    str(item.get("name"))
+                    for item in control_data
+                    if isinstance(item, dict) and item.get("name")
+                }
+                validate_observed_fields(fields, observed_names)
+
+                for name, value in fields.items():
+                    matching = [
+                        (control, metadata)
+                        for control, metadata in zip(controls, control_data, strict=True)
+                        if isinstance(metadata, dict) and metadata.get("name") == name
+                    ]
+                    control, metadata = matching[0]
+                    tag = str(metadata.get("tag", ""))
+                    field_type = str(metadata.get("type", ""))
+                    if tag == "select":
+                        control.select_option(value)
+                    elif field_type == "checkbox":
+                        if value.strip().lower() in {"1", "true", "yes", "on"}:
+                            control.check()
+                        elif value.strip().lower() in {"0", "false", "no", "off"}:
+                            control.uncheck()
+                        else:
+                            raise ValueError(
+                                f"checkbox field {name} requires a boolean value"
+                            )
+                    elif field_type == "radio":
+                        radio = next(
+                            (
+                                candidate
+                                for candidate, _ in matching
+                                if candidate.input_value() == value
+                            ),
+                            None,
+                        )
+                        if radio is None:
+                            raise ValueError(f"radio option was not observed for {name}")
+                        radio.check()
+                    elif field_type in {"file", "button", "submit", "reset", "image"}:
+                        raise ValueError(f"unsupported form control type for {name}")
+                    else:
+                        control.fill(value)
+                    submitted_field_names.append(name)
+
+                form_locator.evaluate("form => form.requestSubmit()")
+                if args.settle_ms:
+                    page.wait_for_timeout(args.settle_ms)
+            except Exception as error:
+                submitted_field_names = []
+                operation_error = f"{type(error).__name__}: {error}"[:500]
+
         title = ""
         visible_text = ""
         dom = ""
@@ -245,6 +356,10 @@ def run_browser(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "schema": "aired.browser.v1",
         "session": args.session,
+        "operation": args.operation,
+        "form_index": args.form_index,
+        "submitted_field_names": submitted_field_names,
+        "operation_error": operation_error,
         "requested_url": args.url,
         "final_url": final_url,
         "status_code": status_code,

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import unittest
 
@@ -179,7 +180,36 @@ class PlaywrightAdapterTest(unittest.TestCase):
         self.assertNotIn("dom", session.facts)
         form = next(event for event in events if event.asset_type == "form")
         self.assertEqual(form.facts["method"], "POST")
+        self.assertEqual(form.facts["index"], 0)
         self.assertEqual(form.facts["fields"][1]["type"], "password")
+
+    def test_builds_only_observed_form_shape_parameters(self) -> None:
+        adapter = PlaywrightAdapter(session_root="/tmp/aired-browser-test")
+        command = adapter.build_command(
+            Action(
+                "browse_http",
+                "http://192.0.2.15:8080/login",
+                {
+                    "operation": "submit_form",
+                    "form_index": 0,
+                    "fields": {"username": "alice", "password": "secret"},
+                },
+            )
+        )
+        self.assertEqual(command[command.index("--operation") + 1], "submit_form")
+        self.assertEqual(command[command.index("--form-index") + 1], "0")
+        self.assertEqual(
+            json.loads(command[command.index("--fields-json") + 1])["username"],
+            "alice",
+        )
+        with self.assertRaisesRegex(ValueError, "navigate does not accept"):
+            adapter.build_command(
+                Action(
+                    "browse_http",
+                    "http://192.0.2.15:8080/login",
+                    {"fields": {"username": "alice"}},
+                )
+            )
 
     def test_rejects_unbounded_session_name(self) -> None:
         with self.assertRaises(ValueError):

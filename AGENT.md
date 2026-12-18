@@ -32,15 +32,16 @@
 9. SOC 구현에 의존하지 않는다. 공격 측은 표준 이벤트와 증거를 제공하는 데까지만 책임진다.
 10. 실제 공격 성공률보다 재현성, 증거 무결성, 실패 후 재계획 가능성을 먼저 확보한다.
 
-## 현재 V1.2 범위
+## 현재 V1.2 실험 프로토타입 범위
 
 ```text
 목표만 포함한 Mission 생성
+→ 신뢰 영역의 Arena profile을 새 Mission 정책으로 배정
 → 로컬 IPv4 라우팅 관측
 → 모델 또는 결정론적 Planner
 → 별도 Arena의 Scope/Budget 검사
 → capability 기반 도구 실행
-→ mission별 Playwright 세션에서 JavaScript 페이지 관측
+→ mission별 Playwright 세션에서 JavaScript 페이지 관측·관찰된 폼 제출
 → 원본 Artifact 저장
 → ObservationEvent 기록
 → Asset Graph 갱신
@@ -59,7 +60,9 @@
 
 Nuclei는 업데이트 확인, Interactsh, 리다이렉트, intrusive/DoS/fuzz/headless 태그를 끈다. 그 결과는 `unverified_scanner_match`로 기록한다. 실제 악용이나 목표 달성 판정은 아직 구현하지 않았다.
 
-Playwright storage state는 `mission_id/session` 단위로 분리하고 권한 `0600`으로 저장한다. 모델에는 쿠키, local storage 원문, state 파일 경로를 전달하지 않는다. 브라우저의 HTTP와 WebSocket 요청은 최초 target과 같은 호스트만 허용한다. raw DOM은 증거에 남기되 모델에는 visible text 일부, 링크, 폼 구조, 응답 메타데이터만 전달한다.
+Playwright storage state는 `mission_id/session` 단위로 분리하고 권한 `0600`으로 저장한다. 모델에는 쿠키, local storage 원문, state 파일 경로를 전달하지 않는다. 브라우저의 HTTP와 WebSocket 요청은 최초 target과 같은 호스트만 허용한다. raw DOM은 증거에 남기되 모델에는 visible text 일부, 링크, 폼 구조, 응답 메타데이터만 전달한다. 폼 제출은 이미 관찰한 URL, session, form index, field name 조합만 허용하며 계획 단계와 실행 시점 DOM에서 각각 검사한다.
+
+운영자는 재사용 가능한 Arena profile을 설정할 수 있다. `/goal <목표>`는 새 Mission을 만들고 선택한 profile을 Mission 정책으로 복사한 뒤 제어 루프를 실행한다. profile과 허용 범위는 Agent DB나 모델 문맥으로 복사하지 않는다. 독립 목표 평가기는 아직 없으므로 실행 종료와 목표 달성을 구분하고 `goal_verified=false`로 보고한다.
 
 ## 현재 완료 조건
 
@@ -77,10 +80,13 @@ Playwright storage state는 `mission_id/session` 단위로 분리하고 권한 `
 - 브라우저 state 파일을 원자적으로 저장하고 다른 사용자가 읽지 못하게 한다.
 - 외부 호스트의 서브리소스와 WebSocket 연결을 브라우저 안에서 차단한다.
 - 폼 필드의 이름과 타입은 관측하지만 입력값과 쿠키 원문은 자산 그래프에 넣지 않는다.
+- `/goal` 실행 결과가 모델의 종료 판단을 목표 달성으로 표시하지 않는다.
+- Arena profile의 허용 범위가 Agent DB와 `/goal` 결과에 포함되지 않는다.
+- 모델이 관찰하지 않은 폼, 인덱스, 필드명으로 제출을 시도하면 실행 전에 거부한다.
 
 ## 이후 단계
 
-- V1.2 잔여: 브라우저 click/fill/submit, screenshot·HAR, mitmproxy HTTP 원본 증거
+- V1.2 잔여: 관찰된 요소 click, screenshot·HAR, mitmproxy HTTP 원본 증거
 - V1.3: Hypothesis Graph, Task Dependency Graph, Critic, backtracking
 - V1.4: API, JWT, GraphQL 조건부 도구와 finding 검증기
 - V1.5: foothold, 자격증명, 내부망 피벗 상태 모델

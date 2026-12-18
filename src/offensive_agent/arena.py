@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from offensive_agent.models import ArenaPolicy
+from offensive_agent.models import ArenaPolicy, ArenaProfile
 
 
 ARENA_SCHEMA = """
@@ -12,6 +12,14 @@ PRAGMA journal_mode = WAL;
 
 CREATE TABLE IF NOT EXISTS policies (
     mission_id TEXT PRIMARY KEY,
+    allowed_targets_json TEXT NOT NULL,
+    max_tool_runs INTEGER NOT NULL,
+    max_output_bytes INTEGER NOT NULL,
+    tool_timeout_seconds INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profiles (
+    name TEXT PRIMARY KEY,
     allowed_targets_json TEXT NOT NULL,
     max_tool_runs INTEGER NOT NULL,
     max_output_bytes INTEGER NOT NULL,
@@ -59,6 +67,46 @@ class ArenaStore:
                     policy.tool_timeout_seconds,
                 ),
             )
+
+    def configure_profile(self, profile: ArenaProfile) -> None:
+        with self._connection:
+            self._connection.execute(
+                """INSERT INTO profiles (
+                       name, allowed_targets_json, max_tool_runs,
+                       max_output_bytes, tool_timeout_seconds
+                   ) VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT(name) DO UPDATE SET
+                       allowed_targets_json = excluded.allowed_targets_json,
+                       max_tool_runs = excluded.max_tool_runs,
+                       max_output_bytes = excluded.max_output_bytes,
+                       tool_timeout_seconds = excluded.tool_timeout_seconds""",
+                (
+                    profile.name,
+                    json.dumps(profile.allowed_targets),
+                    profile.max_tool_runs,
+                    profile.max_output_bytes,
+                    profile.tool_timeout_seconds,
+                ),
+            )
+
+    def get_profile(self, name: str) -> ArenaProfile:
+        row = self._connection.execute(
+            "SELECT * FROM profiles WHERE name = ?", (name,)
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"Arena profile not found: {name}")
+        return ArenaProfile(
+            name=row["name"],
+            allowed_targets=tuple(json.loads(row["allowed_targets_json"])),
+            max_tool_runs=row["max_tool_runs"],
+            max_output_bytes=row["max_output_bytes"],
+            tool_timeout_seconds=row["tool_timeout_seconds"],
+        )
+
+    def assign_profile(self, mission_id: str, profile_name: str) -> ArenaPolicy:
+        policy = self.get_profile(profile_name).policy_for(mission_id)
+        self.configure(policy)
+        return policy
 
     def get_policy(self, mission_id: str) -> ArenaPolicy:
         row = self._connection.execute(

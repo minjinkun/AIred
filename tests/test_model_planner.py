@@ -65,6 +65,7 @@ class ModelPlannerTest(unittest.TestCase):
             [
                 FakeAdapter("observe_local_network", "Observe local IPv4 routes."),
                 FakeAdapter("discover_network", "Discover hosts and services."),
+                FakeAdapter("browse_http", "Browse an observed HTTP endpoint."),
             ]
         )
 
@@ -192,6 +193,91 @@ class ModelPlannerTest(unittest.TestCase):
         planner = ModelPlanner(client=client, registry=self.registry)
         action = planner.next_action(self.store, self.mission.mission_id)
         self.assertEqual(action.parameters["rate"], 10)
+        self.assertEqual(len(client.calls), 2)
+
+    def test_submit_form_rejects_unobserved_field_then_replans(self) -> None:
+        action = Action("browse_http", "http://192.0.2.15/login")
+        job = ToolJob(
+            job_id="job_browser",
+            mission_id=self.mission.mission_id,
+            capability=action.capability,
+            tool_name="fixture",
+            action_fingerprint=action.fingerprint,
+            target=action.target,
+            command=("fixture",),
+            status=JobStatus.SUCCEEDED,
+            started_at=utc_now(),
+        )
+        self.store.record_job(job)
+        self.store.record_artifact(
+            Artifact(
+                evidence_id="evidence_browser",
+                mission_id=self.mission.mission_id,
+                job_id=job.job_id,
+                directory="/tmp/evidence_browser",
+                stdout_sha256="a",
+                stderr_sha256="b",
+                manifest_sha256="c",
+            )
+        )
+        self.store.record_events(
+            [
+                ObservationEvent(
+                    mission_id=self.mission.mission_id,
+                    source_tool="playwright",
+                    asset_type="endpoint",
+                    asset_key="endpoint:http://192.0.2.15/login",
+                    facts={"url": "http://192.0.2.15/login"},
+                    evidence_id="evidence_browser",
+                ),
+                ObservationEvent(
+                    mission_id=self.mission.mission_id,
+                    source_tool="playwright",
+                    asset_type="form",
+                    asset_key="form:login",
+                    facts={
+                        "source_url": "http://192.0.2.15/login",
+                        "url": "http://192.0.2.15/session",
+                        "index": 0,
+                        "session": "anonymous",
+                        "fields": [
+                            {"name": "username", "type": "text"},
+                            {"name": "password", "type": "password"},
+                        ],
+                    },
+                    evidence_id="evidence_browser",
+                ),
+            ]
+        )
+        base = {
+            "decision": "act",
+            "capability": "browse_http",
+            "target": "http://192.0.2.15/login",
+            "rationale": "Submit the observed login form.",
+        }
+        client = FakeClient(
+            [
+                {
+                    **base,
+                    "parameters": {
+                        "operation": "submit_form",
+                        "form_index": 0,
+                        "fields": {"invented": "value"},
+                    },
+                },
+                {
+                    **base,
+                    "parameters": {
+                        "operation": "submit_form",
+                        "form_index": 0,
+                        "fields": {"username": "alice", "password": "secret"},
+                    },
+                },
+            ]
+        )
+        planner = ModelPlanner(client=client, registry=self.registry)
+        selected = planner.next_action(self.store, self.mission.mission_id)
+        self.assertEqual(selected.parameters["fields"]["username"], "alice")
         self.assertEqual(len(client.calls), 2)
 
 

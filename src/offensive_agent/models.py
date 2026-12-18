@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 import hashlib
 import json
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -81,6 +82,35 @@ class ArenaPolicy:
             raise ValueError("max_output_bytes must be positive")
         if self.tool_timeout_seconds < 1:
             raise ValueError("tool_timeout_seconds must be positive")
+
+
+@dataclass(frozen=True)
+class ArenaProfile:
+    name: str
+    allowed_targets: tuple[str, ...]
+    max_tool_runs: int = 50
+    max_output_bytes: int = 10 * 1024 * 1024
+    tool_timeout_seconds: int = 300
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", self.name):
+            raise ValueError("invalid Arena profile name")
+        ArenaPolicy(
+            mission_id="profile-validation",
+            allowed_targets=self.allowed_targets,
+            max_tool_runs=self.max_tool_runs,
+            max_output_bytes=self.max_output_bytes,
+            tool_timeout_seconds=self.tool_timeout_seconds,
+        )
+
+    def policy_for(self, mission_id: str) -> ArenaPolicy:
+        return ArenaPolicy(
+            mission_id=mission_id,
+            allowed_targets=self.allowed_targets,
+            max_tool_runs=self.max_tool_runs,
+            max_output_bytes=self.max_output_bytes,
+            tool_timeout_seconds=self.tool_timeout_seconds,
+        )
 
 
 @dataclass(frozen=True)

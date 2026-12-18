@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -6,9 +7,11 @@ import unittest
 from offensive_agent.browser_worker import (
     http_request_allowed,
     load_storage_state,
+    parse_form_fields,
     same_host,
     save_storage_state,
     truncate_utf8,
+    validate_observed_fields,
     web_socket_allowed,
 )
 
@@ -47,6 +50,14 @@ class BrowserWorkerSupportTest(unittest.TestCase):
 
     def test_utf8_truncation_does_not_split_characters(self) -> None:
         self.assertEqual(truncate_utf8("가나다", 4), "가")
+
+    def test_form_fields_are_bounded_and_must_have_been_observed(self) -> None:
+        fields = parse_form_fields('{"username":"alice","password":"secret"}')
+        validate_observed_fields(fields, {"username", "password", "submit"})
+        with self.assertRaisesRegex(ValueError, "were not observed"):
+            validate_observed_fields({"invented": "value"}, {"username"})
+        with self.assertRaisesRegex(ValueError, "up to 500"):
+            parse_form_fields(json.dumps({"username": "x" * 501}))
 
 
 if __name__ == "__main__":
