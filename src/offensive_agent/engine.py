@@ -4,6 +4,7 @@ import subprocess
 
 from offensive_agent.evidence import EvidenceStore
 from offensive_agent.models import (
+    Action,
     JobStatus,
     MissionStatus,
     StepResult,
@@ -93,17 +94,20 @@ class ReconEngine:
             return self._finish_failed(
                 mission_id=mission_id,
                 job=job,
+                action=action,
                 command=command,
                 started_at=started_at,
                 stdout=stdout,
                 stderr=stderr,
                 return_code=return_code,
                 error=f"tool timeout after {policy.tool_timeout_seconds}s",
+                tool_provenance=tool_provenance,
             )
         except OutputLimitExceeded as error:
             return self._finish_failed(
                 mission_id=mission_id,
                 job=job,
+                action=action,
                 command=command,
                 started_at=started_at,
                 stdout=error.stdout,
@@ -191,6 +195,7 @@ class ReconEngine:
         *,
         mission_id: str,
         job: ToolJob,
+        action: Action,
         command: tuple[str, ...],
         started_at: str,
         stdout: bytes,
@@ -224,4 +229,6 @@ class ReconEngine:
             error=error,
         )
         self.store.set_mission_status(mission_id, MissionStatus.BLOCKED)
-        return StepResult(state="failed", job_id=job.job_id, message=error)
+        return StepResult(
+            state="failed", action=action, job_id=job.job_id, message=error
+        )
