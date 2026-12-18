@@ -4,13 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aired"
-version = "0.1.0"
+version = "0.2.0"
 description = "Evidence-grounded autonomous offensive agent for a controlled cyber range"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Proprietary" }
 authors = [{ name = "Lab Offensive Agent Team" }]
 dependencies = []
+
+[project.optional-dependencies]
+browser = ["playwright==1.66.0"]
 
 [project.scripts]
 aired = "offensive_agent.cli:main"

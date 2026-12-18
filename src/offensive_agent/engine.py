@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 
+from offensive_agent.adapters.base import ToolExecutionContext
 from offensive_agent.arena import ArenaStore
 from offensive_agent.evidence import EvidenceStore
 from offensive_agent.models import (
@@ -70,12 +71,20 @@ class ReconEngine:
             return StepResult(
                 state="tool_unavailable",
                 action=action,
-                message=f"{adapter.binary} binary is not available",
+                message=(
+                    adapter.availability_reason()
+                    or f"{adapter.tool_name} is not available"
+                ),
             )
 
-        command = tuple(adapter.build_command(action))
-        tool_provenance = adapter.provenance()
         job_id = new_id("job")
+        command = tuple(
+            adapter.build_execution_command(
+                action,
+                ToolExecutionContext(mission_id=mission_id, job_id=job_id),
+            )
+        )
+        tool_provenance = adapter.provenance()
         started_at = utc_now()
         job = ToolJob(
             job_id=job_id,

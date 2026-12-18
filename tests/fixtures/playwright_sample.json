@@ -1,0 +1,42 @@
+{
+  "schema": "aired.browser.v1",
+  "session": "anonymous",
+  "requested_url": "http://192.0.2.15:8080/",
+  "final_url": "http://192.0.2.15:8080/",
+  "status_code": 200,
+  "title": "Sample Shop",
+  "visible_text": "Products Login Cart",
+  "dom": "<html><body><a href='/login'>Login</a></body></html>",
+  "dom_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "dom_bytes": 58,
+  "links": [
+    {"url": "http://192.0.2.15:8080/login", "text": "Login"},
+    {"url": "https://198.51.100.20/help", "text": "External help"}
+  ],
+  "forms": [
+    {
+      "index": 0,
+      "action": "http://192.0.2.15:8080/login",
+      "method": "POST",
+      "id": "login-form",
+      "name": null,
+      "fields": [
+        {"name": "email", "type": "email", "required": true, "autocomplete": "username"},
+        {"name": "password", "type": "password", "required": true, "autocomplete": "current-password"}
+      ]
+    }
+  ],
+  "responses": [
+    {"url": "http://192.0.2.15:8080/", "status": 200, "method": "GET", "resource_type": "document"},
+    {"url": "http://192.0.2.15:8080/api/products", "status": 200, "method": "GET", "resource_type": "fetch"}
+  ],
+  "blocked_requests": ["https://198.51.100.20/tracker.js"],
+  "navigation_error": null,
+  "state": {
+    "loaded_sha256": null,
+    "saved_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "cookie_count": 1,
+    "origin_count": 1
+  },
+  "browser_version": "160.0.8195.19"
+}

@@ -2,7 +2,7 @@
 
 가상 쇼핑몰 Cyber Range에서 목표만 받아 정찰을 시작하는 자율 공격 에이전트 하네스다. 모델에는 `정보 탈취`, `서비스 차단` 같은 목표와 에이전트가 직접 관측한 사실만 전달한다. 실험망 주소, 허용 범위, 숨은 공격 경로는 모델 입력에 넣지 않는다.
 
-현재 V1.1은 다음 흐름을 구현한다.
+현재 V1.2 첫 단계까지 구현했다.
 
 ```text
 목표
@@ -10,6 +10,7 @@
   → 모델이 관측 자산과 사용 가능한 capability를 보고 다음 행동 선택
   → 별도 Arena 계층이 범위와 예산 검사
   → 외부 도구 실행
+  → 필요하면 mission별 격리 브라우저로 JavaScript 렌더링
   → 원본 증거 저장
   → ObservationEvent와 자산 그래프 갱신
   → 재계획
@@ -23,8 +24,11 @@
 - `crawl_http`: Katana로 동일 호스트 안의 링크와 API 경로 수집
 - `enumerate_http_content`: ffuf와 내장 소형 wordlist로 경로 탐색
 - `scan_http_templates`: Nuclei의 비침투형 템플릿 실행
+- `browse_http`: Playwright로 페이지를 렌더링하고 링크, 폼, 네트워크 메타데이터 수집
 
 Nuclei 결과는 성공이나 취약점 확정이 아니라 `unverified_scanner_match` 상태의 가설로 저장한다.
+
+Playwright 세션은 mission과 session 이름으로 격리한다. storage state에는 쿠키와 local storage가 들어갈 수 있으므로 `var/browser-sessions`에 권한 `0600`으로 저장하며 모델에는 파일 경로나 쿠키 값을 전달하지 않는다. 브라우저가 만드는 HTTP와 WebSocket 연결은 최초 target과 같은 호스트만 허용한다.
 
 ## 신뢰 경계
 
@@ -35,6 +39,8 @@ state.db                         arena.db
 목표, 관측 자산, 실행 이력       허용 범위, 실행 횟수, 제한 시간
         │                            │
         └─ ModelPlanner              └─ ScopeGuard / BudgetGuard
+        │
+        └─ browser-sessions/         쿠키·local storage 원문, 모델 비공개
 ```
 
 `ModelPlanner`가 받는 문맥은 목표, 정규화된 관측, 최근 행동 상태, 사용 가능한 capability뿐이다. `arena.db`는 플래너에 전달하지 않는다. 범위 밖 행동이 나오면 실행하지 않고 거부 사실만 기록하며 허용 범위 값은 오류에 포함하지 않는다.
@@ -55,6 +61,16 @@ make doctor
 make install-tools
 make doctor
 ```
+
+브라우저 capability는 Playwright Python 패키지와 Chromium의 OS 의존성이 필요하다.
+
+```bash
+python3 -m venv .venv
+make install-browser PYTHON=.venv/bin/python
+make doctor PYTHON=.venv/bin/python
+```
+
+`doctor`는 Python 패키지만 확인하지 않고 Chromium이 실제로 시작 가능한지도 검사한다.
 
 ## 임무 생성과 Arena 설정
 
@@ -87,7 +103,7 @@ export AIRED_MODEL_NAME=<MODEL_NAME>
 
 PYTHONPATH=src python3 -m offensive_agent \
   --db var/state.db --arena-db var/arena.db \
-  --artifacts var/artifacts \
+  --artifacts var/artifacts --browser-sessions var/browser-sessions \
   run --mission <MISSION_ID> --max-steps 20
 ```
 
@@ -113,9 +129,11 @@ PYTHONPATH=src python3 -m offensive_agent \
 ## 주요 파일
 
 - `src/offensive_agent/model_planner.py`: 모델 문맥과 행동 검증
+- `src/offensive_agent/browser_worker.py`: 격리 브라우저 실행과 storage state 저장
 - `src/offensive_agent/arena.py`: 모델과 분리한 정책 저장소
 - `src/offensive_agent/engine.py`: 계획, 검사, 실행, 증거화 상태 전이
 - `src/offensive_agent/adapters/`: 외부 도구 capability 어댑터
 - `src/offensive_agent/storage.py`: 에이전트 상태와 자산 그래프
 - `src/offensive_agent/evidence.py`: stdout, stderr, manifest 원본 증거
 - `docs/V1_DESIGN.md`: 경계, 상태, 실패 처리 설계
+- `docs/V1_2_BROWSER.md`: 브라우저 세션과 네트워크 경계

@@ -4,6 +4,7 @@ from offensive_agent.adapters.ip_route import IpRouteAdapter
 from offensive_agent.adapters.katana import KatanaAdapter
 from offensive_agent.adapters.nmap import NmapAdapter
 from offensive_agent.adapters.nuclei import NucleiAdapter
+from offensive_agent.adapters.playwright import PlaywrightAdapter
 
 __all__ = [
     "FfufAdapter",
@@ -12,4 +13,5 @@ __all__ = [
     "KatanaAdapter",
     "NmapAdapter",
     "NucleiAdapter",
+    "PlaywrightAdapter",
 ]

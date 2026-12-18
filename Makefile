@@ -1,10 +1,16 @@
-.PHONY: test doctor install-tools
+.PHONY: test doctor install-tools install-browser
+
+PYTHON ?= python3
 
 test:
-	PYTHONPATH=src python3 -m unittest discover -s tests -v
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -v
 
 doctor:
-	PYTHONPATH=src python3 -m offensive_agent doctor
+	PYTHONPATH=src $(PYTHON) -m offensive_agent doctor
 
 install-tools:
 	./scripts/install-tools.sh
+
+install-browser:
+	$(PYTHON) -m pip install -e '.[browser]'
+	$(PYTHON) -m playwright install --with-deps --no-shell chromium

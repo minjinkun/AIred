@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 import hashlib
 from pathlib import Path
 import shutil
@@ -8,6 +9,12 @@ import subprocess
 from typing import Sequence
 
 from offensive_agent.models import Action, ObservationEvent
+
+
+@dataclass(frozen=True)
+class ToolExecutionContext:
+    mission_id: str
+    job_id: str
 
 
 class ToolAdapter(ABC):
@@ -20,6 +27,11 @@ class ToolAdapter(ABC):
 
     def available(self) -> bool:
         return shutil.which(self.binary) is not None
+
+    def availability_reason(self) -> str | None:
+        if self.available():
+            return None
+        return f"{self.binary} binary is not available in PATH"
 
     def version_command(self) -> Sequence[str]:
         return (self.binary, "--version")
@@ -62,6 +74,14 @@ class ToolAdapter(ABC):
     @abstractmethod
     def build_command(self, action: Action) -> Sequence[str]:
         raise NotImplementedError
+
+    def build_execution_command(
+        self,
+        action: Action,
+        context: ToolExecutionContext,
+    ) -> Sequence[str]:
+        del context
+        return self.build_command(action)
 
     @abstractmethod
     def parse(

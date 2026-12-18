@@ -14,5 +14,9 @@
   "nuclei": {
     "source": "github.com/projectdiscovery/nuclei/v3/cmd/nuclei",
     "version": "v3.11.1"
+  },
+  "playwright": {
+    "source": "pypi.org/project/playwright",
+    "version": "1.66.0"
   }
 }

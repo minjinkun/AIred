@@ -21,15 +21,19 @@ class ToolRegistry:
             raise KeyError(f"no adapter for capability: {capability}") from None
 
     def capabilities(self) -> list[dict[str, object]]:
-        return [
-            {
-                "capability": capability,
-                "tool": adapter.tool_name,
-                "binary": adapter.binary,
-                "available": adapter.available(),
-            }
-            for capability, adapter in sorted(self._adapters.items())
-        ]
+        result: list[dict[str, object]] = []
+        for capability, adapter in sorted(self._adapters.items()):
+            available = adapter.available()
+            result.append(
+                {
+                    "capability": capability,
+                    "tool": adapter.tool_name,
+                    "binary": adapter.binary,
+                    "available": available,
+                    "reason": None if available else adapter.availability_reason(),
+                }
+            )
+        return result
 
     def planner_capabilities(self, *, available_only: bool = True) -> list[dict[str, object]]:
         result: list[dict[str, object]] = []

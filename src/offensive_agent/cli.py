@@ -13,6 +13,7 @@ from offensive_agent.adapters import (
     KatanaAdapter,
     NmapAdapter,
     NucleiAdapter,
+    PlaywrightAdapter,
 )
 from offensive_agent.arena import ArenaStore
 from offensive_agent.evidence import EvidenceStore
@@ -25,7 +26,7 @@ from offensive_agent.registry import ToolRegistry
 from offensive_agent.storage import SQLiteStore
 
 
-def build_registry() -> ToolRegistry:
+def build_registry(session_root: str = "var/browser-sessions") -> ToolRegistry:
     return ToolRegistry(
         [
             IpRouteAdapter(),
@@ -34,6 +35,7 @@ def build_registry() -> ToolRegistry:
             KatanaAdapter(),
             FfufAdapter(),
             NucleiAdapter(),
+            PlaywrightAdapter(session_root=session_root),
         ]
     )
 
@@ -50,6 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--artifacts", default="var/artifacts", help="raw artifact directory"
+    )
+    parser.add_argument(
+        "--browser-sessions",
+        default="var/browser-sessions",
+        help="private Playwright storage-state directory",
     )
     parser.add_argument(
         "--planner",
@@ -106,7 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
 def _make_engine(
     args: argparse.Namespace, store: SQLiteStore, arena_store: ArenaStore
 ) -> ReconEngine:
-    registry = build_registry()
+    registry = build_registry(args.browser_sessions)
     return ReconEngine(
         store=store,
         arena_store=arena_store,
@@ -137,7 +144,7 @@ def _make_planner(args: argparse.Namespace, registry: ToolRegistry) -> Planner:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "doctor":
-        _print({"tools": build_registry().capabilities()})
+        _print({"tools": build_registry(args.browser_sessions).capabilities()})
         return 0
 
     try:

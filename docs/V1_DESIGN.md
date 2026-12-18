@@ -129,10 +129,14 @@ ffuf manifest에는 wordlist 경로와 SHA-256도 들어간다. Nuclei manifest�
 - 도구 종료 코드 오류: stdout과 stderr 보존, job을 `failed`로 기록
 - 파싱 오류: 원본 보존, job을 `parse_failed`로 기록
 
+## V1.2 확장
+
+V1.2의 브라우저 세션과 네트워크 경계는 `docs/V1_2_BROWSER.md`에 분리했다. `ToolExecutionContext`가 mission ID와 job ID를 어댑터에 전달하므로 Playwright state를 mission별로 격리할 수 있다.
+
 ## 현재 한계
 
 - 모델이 발견한 공격 가설을 별도 그래프로 관리하지 않는다.
-- 인증 세션, 브라우저 상태, 자격증명 수명주기가 없다.
+- 브라우저 state 저장은 구현했지만 로그인·form submit과 자격증명 수명주기는 아직 없다.
 - Nuclei finding을 독립적으로 재현하는 검증기가 없다.
 - 목표 달성은 에이전트와 분리된 평가기로 확인하지 않는다.
 - 도구 바이너리가 설치된 실제 랩 실행은 환경 연결 후 따로 검증해야 한다.

@@ -32,7 +32,7 @@
 9. SOC 구현에 의존하지 않는다. 공격 측은 표준 이벤트와 증거를 제공하는 데까지만 책임진다.
 10. 실제 공격 성공률보다 재현성, 증거 무결성, 실패 후 재계획 가능성을 먼저 확보한다.
 
-## 현재 V1.1 범위
+## 현재 V1.2 범위
 
 ```text
 목표만 포함한 Mission 생성
@@ -40,6 +40,7 @@
 → 모델 또는 결정론적 Planner
 → 별도 Arena의 Scope/Budget 검사
 → capability 기반 도구 실행
+→ mission별 Playwright 세션에서 JavaScript 페이지 관측
 → 원본 Artifact 저장
 → ObservationEvent 기록
 → Asset Graph 갱신
@@ -54,10 +55,13 @@
 - `crawl_http`: ProjectDiscovery Katana
 - `enumerate_http_content`: ffuf
 - `scan_http_templates`: ProjectDiscovery Nuclei
+- `browse_http`: Playwright Chromium
 
 Nuclei는 업데이트 확인, Interactsh, 리다이렉트, intrusive/DoS/fuzz/headless 태그를 끈다. 그 결과는 `unverified_scanner_match`로 기록한다. 실제 악용이나 목표 달성 판정은 아직 구현하지 않았다.
 
-## V1.1 완료 조건
+Playwright storage state는 `mission_id/session` 단위로 분리하고 권한 `0600`으로 저장한다. 모델에는 쿠키, local storage 원문, state 파일 경로를 전달하지 않는다. 브라우저의 HTTP와 WebSocket 요청은 최초 target과 같은 호스트만 허용한다. raw DOM은 증거에 남기되 모델에는 visible text 일부, 링크, 폼 구조, 응답 메타데이터만 전달한다.
+
+## 현재 완료 조건
 
 - Mission에는 목표 이외의 시작 target이 없다.
 - Agent DB와 Arena DB가 분리되어 있다.
@@ -69,10 +73,14 @@ Nuclei는 업데이트 확인, Interactsh, 리다이렉트, intrusive/DoS/fuzz/h
 - 도구 실패와 파싱 실패에도 원본 출력이 남는다.
 - 프로세스 재시작 후 같은 임무를 이어갈 수 있다.
 - 테스트는 외부 호스트에 접속하지 않고 fixture만 사용한다.
+- 브라우저 세션이 mission 사이에 섞이지 않는다.
+- 브라우저 state 파일을 원자적으로 저장하고 다른 사용자가 읽지 못하게 한다.
+- 외부 호스트의 서브리소스와 WebSocket 연결을 브라우저 안에서 차단한다.
+- 폼 필드의 이름과 타입은 관측하지만 입력값과 쿠키 원문은 자산 그래프에 넣지 않는다.
 
 ## 이후 단계
 
-- V1.2: Playwright와 mitmproxy를 이용한 브라우저, 세션, HTTP 증거 관리
+- V1.2 잔여: 브라우저 click/fill/submit, screenshot·HAR, mitmproxy HTTP 원본 증거
 - V1.3: Hypothesis Graph, Task Dependency Graph, Critic, backtracking
 - V1.4: API, JWT, GraphQL 조건부 도구와 finding 검증기
 - V1.5: foothold, 자격증명, 내부망 피벗 상태 모델

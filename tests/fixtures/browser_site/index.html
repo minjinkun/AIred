@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>AIred Browser Fixture</title>
+  </head>
+  <body>
+    <a href="/account.html">Account</a>
+    <a href="https://198.51.100.20/help">External help</a>
+    <form id="login-form" action="/login" method="post">
+      <input name="email" type="email" autocomplete="username" required>
+      <input name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+    <script>
+      document.cookie = "visited=1; SameSite=Lax";
+      localStorage.setItem("browser-fixture", "loaded");
+      fetch("/api.json");
+      fetch("https://198.51.100.20/blocked.json").catch(() => {});
+    </script>
+  </body>
+</html>
