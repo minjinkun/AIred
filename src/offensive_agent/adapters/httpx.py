@@ -12,6 +12,7 @@ class HttpxAdapter(ToolAdapter):
     capability = "fingerprint_http"
     tool_name = "httpx"
     binary = "httpx"
+    description = "Probe an observed service and record HTTP endpoint metadata."
 
     def version_command(self) -> Sequence[str]:
         return (self.binary, "-version")
@@ -61,6 +62,7 @@ class HttpxAdapter(ToolAdapter):
                 "scheme": parsed.scheme,
                 "host": host,
                 "port": port,
+                "origin": "http_probe",
             }
             field_map = {
                 "status_code": "status_code",

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from offensive_agent.models import Action, ArenaPolicy
+from typing import Protocol
+
+from offensive_agent.models import Action
 from offensive_agent.storage import SQLiteStore
 
 
@@ -15,18 +17,29 @@ HTTP_SERVICE_NAMES = {
 HTTP_PORTS = {80, 443, 8000, 8008, 8080, 8081, 8443, 8888, 9000}
 
 
+class Planner(Protocol):
+    def next_action(self, store: SQLiteStore, mission_id: str) -> Action | None: ...
+
+
 class ReconPlanner:
     """Deterministic frontier planner used to validate the V1 control loop."""
 
-    def next_action(
-        self, store: SQLiteStore, mission_id: str, policy: ArenaPolicy
-    ) -> Action | None:
-        for target in policy.seed_targets:
+    def next_action(self, store: SQLiteStore, mission_id: str) -> Action | None:
+        local_observation = Action(
+            capability="observe_local_network",
+            target="local",
+            rationale="실행 환경에서 직접 관측 가능한 IPv4 경로를 확인한다.",
+        )
+        if not store.has_action(mission_id, local_observation.fingerprint):
+            return local_observation
+
+        for asset in store.list_assets(mission_id, "network"):
+            target = str(asset["facts"]["cidr"])
             action = Action(
                 capability="discover_network",
                 target=target,
                 parameters={"timing": "T3", "top_ports": 1000},
-                rationale="Arena가 제공한 시작점에서 호스트와 서비스를 발견한다.",
+                rationale="로컬 경로에서 관측한 네트워크의 호스트와 서비스를 확인한다.",
             )
             if not store.has_action(mission_id, action.fingerprint):
                 return action

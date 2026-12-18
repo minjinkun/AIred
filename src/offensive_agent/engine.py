@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 
+from offensive_agent.arena import ArenaStore
 from offensive_agent.evidence import EvidenceStore
 from offensive_agent.models import (
     Action,
@@ -12,7 +13,7 @@ from offensive_agent.models import (
     new_id,
     utc_now,
 )
-from offensive_agent.planner import ReconPlanner
+from offensive_agent.planner import Planner, ReconPlanner
 from offensive_agent.registry import ToolRegistry
 from offensive_agent.runner import OutputLimitExceeded, SubprocessRunner
 from offensive_agent.scope import BudgetExceeded, BudgetGuard, ScopeGuard, ScopeViolation
@@ -24,12 +25,14 @@ class ReconEngine:
         self,
         *,
         store: SQLiteStore,
+        arena_store: ArenaStore,
         evidence_store: EvidenceStore,
         registry: ToolRegistry,
-        planner: ReconPlanner | None = None,
+        planner: Planner | None = None,
         runner: SubprocessRunner | None = None,
     ) -> None:
         self.store = store
+        self.arena_store = arena_store
         self.evidence_store = evidence_store
         self.registry = registry
         self.planner = planner or ReconPlanner()
@@ -37,23 +40,31 @@ class ReconEngine:
 
     def step(self, mission_id: str) -> StepResult:
         self.store.get_mission(mission_id)
-        policy = self.store.get_policy(mission_id)
-        action = self.planner.next_action(self.store, mission_id, policy)
+        policy = self.arena_store.get_policy(mission_id)
+        action = self.planner.next_action(self.store, mission_id)
         if action is None:
             self.store.set_mission_status(mission_id, MissionStatus.COMPLETE)
             return StepResult(state="complete", message="남은 정찰 frontier가 없다.")
 
+        adapter = self.registry.get(action.capability)
         try:
-            ScopeGuard(policy.allowed_targets).validate_action(action)
             BudgetGuard(self.store).validate(policy)
+            if adapter.scope_required:
+                ScopeGuard(policy.allowed_targets).validate_action(action)
         except ScopeViolation as error:
-            self.store.set_mission_status(mission_id, MissionStatus.BLOCKED)
-            return StepResult(state="scope_blocked", action=action, message=str(error))
+            self.store.record_attempt(
+                mission_id,
+                action,
+                state="scope_rejected",
+                reason=str(error),
+                created_at=utc_now(),
+            )
+            self.store.set_mission_status(mission_id, MissionStatus.READY)
+            return StepResult(state="scope_rejected", action=action, message=str(error))
         except BudgetExceeded as error:
             self.store.set_mission_status(mission_id, MissionStatus.EXHAUSTED)
             return StepResult(state="budget_exhausted", action=action, message=str(error))
 
-        adapter = self.registry.get(action.capability)
         if not adapter.available():
             self.store.set_mission_status(mission_id, MissionStatus.BLOCKED)
             return StepResult(

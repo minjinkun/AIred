@@ -1,0 +1,18 @@
+{
+  "ffuf": {
+    "source": "github.com/ffuf/ffuf/v2",
+    "version": "v2.3.0"
+  },
+  "httpx": {
+    "source": "github.com/projectdiscovery/httpx/cmd/httpx",
+    "version": "v1.13.0"
+  },
+  "katana": {
+    "source": "github.com/projectdiscovery/katana/cmd/katana",
+    "version": "v1.9.0"
+  },
+  "nuclei": {
+    "source": "github.com/projectdiscovery/nuclei/v3/cmd/nuclei",
+    "version": "v3.11.1"
+  }
+}

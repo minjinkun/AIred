@@ -11,6 +11,11 @@ class NmapAdapter(ToolAdapter):
     capability = "discover_network"
     tool_name = "nmap"
     binary = "nmap"
+    description = "Discover live hosts, open TCP ports, and service metadata."
+    parameter_schema = {
+        "timing": {"type": "string", "enum": ["T0", "T1", "T2", "T3", "T4", "T5"]},
+        "top_ports": {"type": "integer", "minimum": 1, "maximum": 65535},
+    }
 
     def build_command(self, action: Action) -> Sequence[str]:
         timing = str(action.parameters.get("timing", "T3"))

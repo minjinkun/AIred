@@ -7,7 +7,7 @@ import sqlite3
 from typing import Any, Iterable
 
 from offensive_agent.models import (
-    ArenaPolicy,
+    Action,
     Artifact,
     JobStatus,
     Mission,
@@ -30,15 +30,6 @@ CREATE TABLE IF NOT EXISTS missions (
     created_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS policies (
-    mission_id TEXT PRIMARY KEY REFERENCES missions(mission_id) ON DELETE CASCADE,
-    seed_targets_json TEXT NOT NULL,
-    allowed_targets_json TEXT NOT NULL,
-    max_tool_runs INTEGER NOT NULL,
-    max_output_bytes INTEGER NOT NULL,
-    tool_timeout_seconds INTEGER NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS tool_jobs (
     job_id TEXT PRIMARY KEY,
     mission_id TEXT NOT NULL REFERENCES missions(mission_id) ON DELETE CASCADE,
@@ -56,6 +47,19 @@ CREATE TABLE IF NOT EXISTS tool_jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_mission ON tool_jobs(mission_id);
 CREATE INDEX IF NOT EXISTS idx_jobs_fingerprint ON tool_jobs(mission_id, action_fingerprint);
+
+CREATE TABLE IF NOT EXISTS action_attempts (
+    attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mission_id TEXT NOT NULL REFERENCES missions(mission_id) ON DELETE CASCADE,
+    action_fingerprint TEXT NOT NULL,
+    capability TEXT NOT NULL,
+    target TEXT NOT NULL,
+    state TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attempts_fingerprint
+    ON action_attempts(mission_id, action_fingerprint);
 
 CREATE TABLE IF NOT EXISTS artifacts (
     evidence_id TEXT PRIMARY KEY,
@@ -120,24 +124,11 @@ class SQLiteStore:
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def create_mission(self, mission: Mission, policy: ArenaPolicy) -> None:
-        if mission.mission_id != policy.mission_id:
-            raise ValueError("mission and policy IDs do not match")
+    def create_mission(self, mission: Mission) -> None:
         with self._connection:
             self._connection.execute(
                 "INSERT INTO missions VALUES (?, ?, ?, ?)",
                 (mission.mission_id, mission.objective.value, mission.status.value, mission.created_at),
-            )
-            self._connection.execute(
-                """INSERT INTO policies VALUES (?, ?, ?, ?, ?, ?)""",
-                (
-                    policy.mission_id,
-                    json.dumps(policy.seed_targets),
-                    json.dumps(policy.allowed_targets),
-                    policy.max_tool_runs,
-                    policy.max_output_bytes,
-                    policy.tool_timeout_seconds,
-                ),
             )
 
     def get_mission(self, mission_id: str) -> Mission:
@@ -159,21 +150,6 @@ class SQLiteStore:
                 "UPDATE missions SET status = ? WHERE mission_id = ?",
                 (status.value, mission_id),
             )
-
-    def get_policy(self, mission_id: str) -> ArenaPolicy:
-        row = self._connection.execute(
-            "SELECT * FROM policies WHERE mission_id = ?", (mission_id,)
-        ).fetchone()
-        if row is None:
-            raise KeyError(f"policy not found for mission: {mission_id}")
-        return ArenaPolicy(
-            mission_id=mission_id,
-            seed_targets=tuple(json.loads(row["seed_targets_json"])),
-            allowed_targets=tuple(json.loads(row["allowed_targets_json"])),
-            max_tool_runs=row["max_tool_runs"],
-            max_output_bytes=row["max_output_bytes"],
-            tool_timeout_seconds=row["tool_timeout_seconds"],
-        )
 
     def record_job(self, job: ToolJob) -> None:
         with self._connection:
@@ -226,11 +202,57 @@ class SQLiteStore:
 
     def has_action(self, mission_id: str, fingerprint: str) -> bool:
         row = self._connection.execute(
-            """SELECT 1 FROM tool_jobs
-               WHERE mission_id = ? AND action_fingerprint = ? LIMIT 1""",
-            (mission_id, fingerprint),
+            """SELECT 1 FROM (
+                   SELECT action_fingerprint FROM tool_jobs WHERE mission_id = ?
+                   UNION ALL
+                   SELECT action_fingerprint FROM action_attempts WHERE mission_id = ?
+               ) WHERE action_fingerprint = ? LIMIT 1""",
+            (mission_id, mission_id, fingerprint),
         ).fetchone()
         return row is not None
+
+    def record_attempt(
+        self,
+        mission_id: str,
+        action: Action,
+        *,
+        state: str,
+        reason: str,
+        created_at: str,
+    ) -> None:
+        with self._connection:
+            self._connection.execute(
+                """INSERT INTO action_attempts (
+                       mission_id, action_fingerprint, capability, target,
+                       state, reason, created_at
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    mission_id,
+                    action.fingerprint,
+                    action.capability,
+                    action.target,
+                    state,
+                    reason,
+                    created_at,
+                ),
+            )
+
+    def count_attempts(self, mission_id: str) -> int:
+        row = self._connection.execute(
+            "SELECT COUNT(*) AS count FROM action_attempts WHERE mission_id = ?",
+            (mission_id,),
+        ).fetchone()
+        return int(row["count"])
+
+    def list_attempts(self, mission_id: str) -> list[dict[str, Any]]:
+        rows = self._connection.execute(
+            """SELECT capability, target, state, reason, created_at
+               FROM action_attempts
+               WHERE mission_id = ?
+               ORDER BY attempt_id""",
+            (mission_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def record_artifact(self, artifact: Artifact) -> None:
         with self._connection:
@@ -385,5 +407,6 @@ class SQLiteStore:
             "objective": mission.objective.value,
             "status": mission.status.value,
             "jobs": self.count_jobs(mission_id),
+            "rejected_actions": self.count_attempts(mission_id),
             "assets": counts,
         }

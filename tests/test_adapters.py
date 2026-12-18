@@ -1,12 +1,29 @@
 from pathlib import Path
 import unittest
 
+from offensive_agent.adapters.ffuf import FfufAdapter
 from offensive_agent.adapters.httpx import HttpxAdapter
+from offensive_agent.adapters.ip_route import IpRouteAdapter
+from offensive_agent.adapters.katana import KatanaAdapter
 from offensive_agent.adapters.nmap import NmapAdapter
+from offensive_agent.adapters.nuclei import NucleiAdapter
 from offensive_agent.models import Action
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+class IpRouteAdapterTest(unittest.TestCase):
+    def test_parses_default_and_routed_networks(self) -> None:
+        events = IpRouteAdapter().parse(
+            mission_id="mission_test",
+            evidence_id="evidence_test",
+            stdout=(FIXTURES / "ip_route_sample.json").read_bytes(),
+            stderr=b"",
+        )
+        self.assertEqual([event.asset_type for event in events], ["route", "network"])
+        self.assertEqual(events[1].asset_key, "network:192.0.2.0/24")
+        self.assertEqual(events[1].facts["origin"], "local_route_table")
 
 
 class NmapAdapterTest(unittest.TestCase):
@@ -43,6 +60,81 @@ class HttpxAdapterTest(unittest.TestCase):
         self.assertEqual(events[0].asset_key, "endpoint:http://192.0.2.15:8080")
         self.assertEqual(events[0].facts["status_code"], 200)
         self.assertEqual(events[0].relations[1].source_key, "service:tcp:192.0.2.15:8080")
+
+
+class KatanaAdapterTest(unittest.TestCase):
+    def test_builds_same_host_bounded_crawl_and_parses_endpoints(self) -> None:
+        adapter = KatanaAdapter()
+        command = adapter.build_command(
+            Action(
+                "crawl_http",
+                "http://192.0.2.15:8080",
+                {"depth": 2, "rate": 10, "max_pages": 50},
+            )
+        )
+        self.assertIn("fqdn", command)
+        self.assertIn("-max-domain-pages", command)
+        self.assertIn("-omit-body", command)
+        events = adapter.parse(
+            mission_id="mission_test",
+            evidence_id="evidence_test",
+            stdout=(FIXTURES / "katana_sample.jsonl").read_bytes(),
+            stderr=b"",
+        )
+        self.assertEqual(len(events), 2)
+        self.assertEqual(events[0].asset_key, "endpoint:http://192.0.2.15:8080/login")
+        self.assertEqual(events[1].facts["status_code"], 401)
+        self.assertEqual(events[1].facts["origin"], "crawl")
+
+
+class FfufAdapterTest(unittest.TestCase):
+    def test_builds_bounded_fuzz_and_parses_matches(self) -> None:
+        adapter = FfufAdapter()
+        command = adapter.build_command(
+            Action(
+                "enumerate_http_content",
+                "http://192.0.2.15:8080/shop",
+                {"rate": 10, "timeout": 5},
+            )
+        )
+        self.assertIn("http://192.0.2.15:8080/shop/FUZZ", command)
+        self.assertIn("-noninteractive", command)
+        events = adapter.parse(
+            mission_id="mission_test",
+            evidence_id="evidence_test",
+            stdout=(FIXTURES / "ffuf_sample.jsonl").read_bytes(),
+            stderr=b"",
+        )
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].facts["status_code"], 200)
+        self.assertEqual(events[0].facts["origin"], "content_discovery")
+
+
+class NucleiAdapterTest(unittest.TestCase):
+    def test_builds_non_intrusive_scan_and_marks_match_unverified(self) -> None:
+        adapter = NucleiAdapter()
+        command = adapter.build_command(
+            Action(
+                "scan_http_templates",
+                "http://192.0.2.15:8080",
+                {"rate": 10, "severity": "low,medium,high"},
+            )
+        )
+        self.assertIn("-no-interactsh", command)
+        self.assertIn("-disable-redirects", command)
+        self.assertIn("intrusive,dos,fuzz,headless", command)
+        events = adapter.parse(
+            mission_id="mission_test",
+            evidence_id="evidence_test",
+            stdout=(FIXTURES / "nuclei_sample.jsonl").read_bytes(),
+            stderr=b"",
+        )
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].asset_type, "finding")
+        self.assertEqual(events[0].facts["severity"], "low")
+        self.assertEqual(
+            events[0].facts["verification"], "unverified_scanner_match"
+        )
 
 
 if __name__ == "__main__":

@@ -67,15 +67,12 @@ class Mission:
 @dataclass(frozen=True)
 class ArenaPolicy:
     mission_id: str
-    seed_targets: tuple[str, ...]
     allowed_targets: tuple[str, ...]
     max_tool_runs: int = 50
     max_output_bytes: int = 10 * 1024 * 1024
     tool_timeout_seconds: int = 300
 
     def __post_init__(self) -> None:
-        if not self.seed_targets:
-            raise ValueError("at least one seed target is required")
         if not self.allowed_targets:
             raise ValueError("at least one allowed target is required")
         if self.max_tool_runs < 1:

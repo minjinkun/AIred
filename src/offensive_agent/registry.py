@@ -30,3 +30,17 @@ class ToolRegistry:
             }
             for capability, adapter in sorted(self._adapters.items())
         ]
+
+    def planner_capabilities(self, *, available_only: bool = True) -> list[dict[str, object]]:
+        result: list[dict[str, object]] = []
+        for capability, adapter in sorted(self._adapters.items()):
+            if available_only and not adapter.available():
+                continue
+            result.append(
+                {
+                    "capability": capability,
+                    "description": adapter.description,
+                    "parameters": adapter.parameter_schema,
+                }
+            )
+        return result

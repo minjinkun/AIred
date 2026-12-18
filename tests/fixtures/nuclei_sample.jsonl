@@ -1,0 +1,1 @@
+{"template-id":"exposed-panel","info":{"name":"Exposed Administration Panel","severity":"low","tags":["panel"]},"matcher-name":"admin-panel","type":"http","host":"http://192.0.2.15:8080","matched-at":"http://192.0.2.15:8080/admin","extracted-results":["Admin"]}

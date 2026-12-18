@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from offensive_agent.adapters.base import ToolAdapter
+from offensive_agent.arena import ArenaStore
 from offensive_agent.evidence import EvidenceStore
 from offensive_agent.engine import ReconEngine
 from offensive_agent.models import (
@@ -16,6 +17,48 @@ from offensive_agent.models import (
 )
 from offensive_agent.registry import ToolRegistry
 from offensive_agent.storage import SQLiteStore
+
+
+class FixedPlanner:
+    def __init__(self, action: Action) -> None:
+        self.action = action
+
+    def next_action(self, store: SQLiteStore, mission_id: str) -> Action:
+        del store, mission_id
+        return self.action
+
+
+class FixtureRouteAdapter(ToolAdapter):
+    capability = "observe_local_network"
+    tool_name = "fixture-route"
+    binary = sys.executable
+    scope_required = False
+
+    def build_command(self, action: Action) -> tuple[str, ...]:
+        if action.target != "local":
+            raise ValueError("route target must be local")
+        return (self.binary, "-c", "print('192.0.2.0/24')")
+
+    def parse(
+        self,
+        *,
+        mission_id: str,
+        evidence_id: str,
+        stdout: bytes,
+        stderr: bytes,
+    ) -> list[ObservationEvent]:
+        del stderr
+        cidr = stdout.decode().strip()
+        return [
+            ObservationEvent(
+                mission_id=mission_id,
+                source_tool=self.tool_name,
+                asset_type="network",
+                asset_key=f"network:{cidr}",
+                facts={"cidr": cidr, "origin": "local_route_table"},
+                evidence_id=evidence_id,
+            )
+        ]
 
 
 class FixtureDiscoveryAdapter(ToolAdapter):
@@ -94,30 +137,42 @@ class FixtureHttpAdapter(ToolAdapter):
 
 
 class EngineIntegrationTest(unittest.TestCase):
-    def test_executes_evidence_event_and_projection_cycle(self) -> None:
+    def test_executes_observe_discover_fingerprint_cycle(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with SQLiteStore(root / "state.db") as store:
+            with (
+                SQLiteStore(root / "state.db") as store,
+                ArenaStore(root / "arena.db") as arena_store,
+            ):
                 mission = Mission.create(Objective.INFORMATION_THEFT)
                 policy = ArenaPolicy(
                     mission_id=mission.mission_id,
-                    seed_targets=("192.0.2.0/24",),
                     allowed_targets=("192.0.2.0/24",),
-                    max_tool_runs=2,
+                    max_tool_runs=3,
                 )
-                store.create_mission(mission, policy)
+                store.create_mission(mission)
+                arena_store.configure(policy)
                 engine = ReconEngine(
                     store=store,
+                    arena_store=arena_store,
                     evidence_store=EvidenceStore(root / "artifacts"),
                     registry=ToolRegistry(
-                        [FixtureDiscoveryAdapter(), FixtureHttpAdapter()]
+                        [
+                            FixtureRouteAdapter(),
+                            FixtureDiscoveryAdapter(),
+                            FixtureHttpAdapter(),
+                        ]
                     ),
                 )
+
+                route = engine.step(mission.mission_id)
+                self.assertEqual(route.state, "succeeded")
+                self.assertEqual(route.action.capability, "observe_local_network")
+                self.assertEqual(route.event_count, 1)
+
                 discovery = engine.step(mission.mission_id)
                 self.assertEqual(discovery.state, "succeeded")
                 self.assertEqual(discovery.event_count, 2)
-                assets = store.list_assets(mission.mission_id)
-                self.assertEqual(assets[0]["asset_key"], "host:192.0.2.15")
                 evidence_directory = (
                     root / "artifacts" / mission.mission_id / discovery.job_id
                 )
@@ -134,6 +189,36 @@ class EngineIntegrationTest(unittest.TestCase):
 
                 complete = engine.step(mission.mission_id)
                 self.assertEqual(complete.state, "complete")
+
+    def test_scope_rejection_runs_no_tool_and_reveals_no_policy_value(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with (
+                SQLiteStore(root / "state.db") as store,
+                ArenaStore(root / "arena.db") as arena_store,
+            ):
+                mission = Mission.create(Objective.INFORMATION_THEFT)
+                store.create_mission(mission)
+                arena_store.configure(
+                    ArenaPolicy(
+                        mission_id=mission.mission_id,
+                        allowed_targets=("192.0.2.0/24",),
+                    )
+                )
+                engine = ReconEngine(
+                    store=store,
+                    arena_store=arena_store,
+                    evidence_store=EvidenceStore(root / "artifacts"),
+                    registry=ToolRegistry([FixtureDiscoveryAdapter()]),
+                    planner=FixedPlanner(
+                        Action("discover_network", "198.51.100.0/24")
+                    ),
+                )
+                result = engine.step(mission.mission_id)
+                self.assertEqual(result.state, "scope_rejected")
+                self.assertEqual(store.count_jobs(mission.mission_id), 0)
+                self.assertEqual(store.count_attempts(mission.mission_id), 1)
+                self.assertNotIn("192.0.2.0/24", result.message)
 
 
 if __name__ == "__main__":

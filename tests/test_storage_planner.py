@@ -2,10 +2,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from offensive_agent.evidence import EvidenceStore
 from offensive_agent.models import (
     Action,
-    ArenaPolicy,
     Artifact,
     JobStatus,
     Mission,
@@ -24,44 +22,60 @@ class StoragePlannerTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.store = SQLiteStore(Path(self.temp.name) / "state.db")
         self.mission = Mission.create(Objective.INFORMATION_THEFT)
-        self.policy = ArenaPolicy(
-            mission_id=self.mission.mission_id,
-            seed_targets=("192.0.2.0/24",),
-            allowed_targets=("192.0.2.0/24",),
-        )
-        self.store.create_mission(self.mission, self.policy)
+        self.store.create_mission(self.mission)
 
     def tearDown(self) -> None:
         self.store.close()
         self.temp.cleanup()
 
-    def test_planner_advances_from_seed_to_http_service(self) -> None:
-        planner = ReconPlanner()
-        first = planner.next_action(self.store, self.mission.mission_id, self.policy)
-        self.assertEqual(first.capability, "discover_network")
-
+    def _record_action(self, action: Action, job_id: str, evidence_id: str) -> None:
         job = ToolJob(
-            job_id="job_1",
+            job_id=job_id,
             mission_id=self.mission.mission_id,
-            capability=first.capability,
-            tool_name="nmap",
-            action_fingerprint=first.fingerprint,
-            target=first.target,
-            command=("nmap", first.target),
+            capability=action.capability,
+            tool_name="fixture",
+            action_fingerprint=action.fingerprint,
+            target=action.target,
+            command=("fixture", action.target),
             status=JobStatus.RUNNING,
             started_at=utc_now(),
         )
         self.store.record_job(job)
-        artifact = Artifact(
-            evidence_id="evidence_1",
-            mission_id=self.mission.mission_id,
-            job_id=job.job_id,
-            directory="/tmp/evidence_1",
-            stdout_sha256="a",
-            stderr_sha256="b",
-            manifest_sha256="c",
+        self.store.record_artifact(
+            Artifact(
+                evidence_id=evidence_id,
+                mission_id=self.mission.mission_id,
+                job_id=job_id,
+                directory=f"/tmp/{evidence_id}",
+                stdout_sha256="a",
+                stderr_sha256="b",
+                manifest_sha256="c",
+            )
         )
-        self.store.record_artifact(artifact)
+
+    def test_planner_advances_from_local_route_to_http_service(self) -> None:
+        planner = ReconPlanner()
+        first = planner.next_action(self.store, self.mission.mission_id)
+        self.assertEqual(first.capability, "observe_local_network")
+        self.assertEqual(first.target, "local")
+        self._record_action(first, "job_route", "evidence_route")
+        self.store.record_events(
+            [
+                ObservationEvent(
+                    mission_id=self.mission.mission_id,
+                    source_tool="ip-route",
+                    asset_type="network",
+                    asset_key="network:192.0.2.0/24",
+                    facts={"cidr": "192.0.2.0/24"},
+                    evidence_id="evidence_route",
+                )
+            ]
+        )
+
+        second = planner.next_action(self.store, self.mission.mission_id)
+        self.assertEqual(second.capability, "discover_network")
+        self.assertEqual(second.target, "192.0.2.0/24")
+        self._record_action(second, "job_discovery", "evidence_discovery")
         self.store.record_events(
             [
                 ObservationEvent(
@@ -70,7 +84,7 @@ class StoragePlannerTest(unittest.TestCase):
                     asset_type="service",
                     asset_key="service:tcp:192.0.2.15:8080",
                     facts={"host": "192.0.2.15", "port": 8080, "name": "http-proxy"},
-                    evidence_id=artifact.evidence_id,
+                    evidence_id="evidence_discovery",
                     relations=(
                         Relation(
                             "host:192.0.2.15",
@@ -82,34 +96,26 @@ class StoragePlannerTest(unittest.TestCase):
             ]
         )
 
-        second = planner.next_action(self.store, self.mission.mission_id, self.policy)
-        self.assertEqual(second.capability, "fingerprint_http")
-        self.assertEqual(second.target, "192.0.2.15:8080")
+        third = planner.next_action(self.store, self.mission.mission_id)
+        self.assertEqual(third.capability, "fingerprint_http")
+        self.assertEqual(third.target, "192.0.2.15:8080")
 
     def test_asset_projection_merges_evidence(self) -> None:
-        job = ToolJob(
-            job_id="job_projection",
-            mission_id=self.mission.mission_id,
-            capability="test",
-            tool_name="fixture",
-            action_fingerprint="fingerprint",
-            target="192.0.2.15",
-            command=("fixture",),
-            status=JobStatus.RUNNING,
-            started_at=utc_now(),
-        )
-        self.store.record_job(job)
-        for index in (1, 2):
-            artifact = Artifact(
-                evidence_id=f"evidence_{index}",
+        planner = ReconPlanner()
+        action = planner.next_action(self.store, self.mission.mission_id)
+        self._record_action(action, "job_projection", "evidence_1")
+        self.store.record_artifact(
+            Artifact(
+                evidence_id="evidence_2",
                 mission_id=self.mission.mission_id,
-                job_id=job.job_id,
-                directory=f"/tmp/evidence_{index}",
-                stdout_sha256=str(index),
-                stderr_sha256=str(index),
-                manifest_sha256=str(index),
+                job_id="job_projection",
+                directory="/tmp/evidence_2",
+                stdout_sha256="2",
+                stderr_sha256="2",
+                manifest_sha256="2",
             )
-            self.store.record_artifact(artifact)
+        )
+        for index in (1, 2):
             self.store.record_events(
                 [
                     ObservationEvent(
@@ -118,7 +124,7 @@ class StoragePlannerTest(unittest.TestCase):
                         asset_type="host",
                         asset_key="host:192.0.2.15",
                         facts={"round": index},
-                        evidence_id=artifact.evidence_id,
+                        evidence_id=f"evidence_{index}",
                     )
                 ]
             )

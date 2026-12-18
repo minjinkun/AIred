@@ -14,6 +14,9 @@ class ToolAdapter(ABC):
     capability: str
     tool_name: str
     binary: str
+    scope_required: bool = True
+    description: str = ""
+    parameter_schema: dict[str, object] = {}
 
     def available(self) -> bool:
         return shutil.which(self.binary) is not None

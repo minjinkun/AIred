@@ -1,0 +1,2 @@
+{"timestamp":"2026-01-01T00:00:00Z","request":{"method":"GET","endpoint":"http://192.0.2.15:8080/login"},"response":{"status_code":200,"content_type":"text/html","content_length":512,"technologies":["nginx"]}}
+{"timestamp":"2026-01-01T00:00:01Z","request":{"method":"GET","endpoint":"http://192.0.2.15:8080/api/orders"},"response":{"status_code":401,"content_type":"application/json","content_length":42}}

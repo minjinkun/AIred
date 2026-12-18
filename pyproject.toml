@@ -18,3 +18,6 @@ offensive-agent = "offensive_agent.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+offensive_agent = ["data/*.txt"]
