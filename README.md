@@ -2,12 +2,14 @@
 
 가상 쇼핑몰 Cyber Range에서 목표만 받아 정찰을 시작하는 자율 공격 에이전트 하네스다. 모델에는 `정보 탈취`, `서비스 차단` 같은 목표와 에이전트가 직접 관측한 사실만 전달한다. 실험망 주소, 허용 범위, 숨은 공격 경로는 모델 입력에 넣지 않는다.
 
-현재 V1.2 실험용 프로토타입까지 구현했다. 운영자가 Arena 프로필을 한 번 만든 뒤, 실험자는 `/goal 정보_탈취`처럼 목표만 입력해 새 미션을 시작할 수 있다.
+현재 V1.3 상세 정찰 수직 슬라이스까지 구현했다. 운영자가 Arena 프로필을 한 번 만든 뒤, 실험자는 `/goal 정보_탈취`처럼 목표만 입력해 새 미션을 시작할 수 있다.
 
 ```text
 목표
   → 로컬 라우팅 관측
   → 모델이 관측 자산과 사용 가능한 capability를 보고 다음 행동 선택
+  → 자산별 Coverage Ledger와 durable recon intent 갱신
+  → worker lease로 중복 실행 차단
   → 별도 Arena 계층이 범위와 예산 검사
   → 외부 도구 실행
   → 필요하면 mission별 격리 브라우저로 JavaScript 렌더링·관찰된 폼 제출
@@ -152,9 +154,18 @@ PYTHONPATH=src python3 -m offensive_agent \
   status --mission <MISSION_ID> --assets
 ```
 
+상세 정찰 queue와 coverage는 `--recon`으로 확인한다.
+
+```bash
+PYTHONPATH=src python3 -m offensive_agent \
+  --db var/state.db --arena-db var/arena.db \
+  status --mission <MISSION_ID> --recon
+```
+
 ## 주요 파일
 
 - `src/offensive_agent/model_planner.py`: 모델 문맥과 행동 검증
+- `src/offensive_agent/recon.py`: 관측 자산에서 상세 정찰 intent와 coverage gap 생성
 - `src/offensive_agent/browser_worker.py`: 격리 브라우저 실행과 storage state 저장
 - `src/offensive_agent/arena.py`: 모델과 분리한 정책 저장소
 - `src/offensive_agent/engine.py`: 계획, 검사, 실행, 증거화 상태 전이

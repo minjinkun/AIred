@@ -32,12 +32,15 @@
 9. SOC 구현에 의존하지 않는다. 공격 측은 표준 이벤트와 증거를 제공하는 데까지만 책임진다.
 10. 실제 공격 성공률보다 재현성, 증거 무결성, 실패 후 재계획 가능성을 먼저 확보한다.
 
-## 현재 V1.2 실험 프로토타입 범위
+## 현재 V1.3 상세 정찰 프로토타입 범위
 
 ```text
 목표만 포함한 Mission 생성
 → 신뢰 영역의 Arena profile을 새 Mission 정책으로 배정
 → 로컬 IPv4 라우팅 관측
+→ 관측 자산에서 durable recon intent 생성
+→ Coverage Ledger에 pending/running/complete/failed/blocked 상태 기록
+→ worker lease로 동일 intent 중복 claim 차단
 → 모델 또는 결정론적 Planner
 → 별도 Arena의 Scope/Budget 검사
 → capability 기반 도구 실행
@@ -64,6 +67,8 @@ Playwright storage state는 `mission_id/session` 단위로 분리하고 권한 `
 
 운영자는 재사용 가능한 Arena profile을 설정할 수 있다. `/goal <목표>`는 새 Mission을 만들고 선택한 profile을 Mission 정책으로 복사한 뒤 제어 루프를 실행한다. profile과 허용 범위는 Agent DB나 모델 문맥으로 복사하지 않는다. 독립 목표 평가기는 아직 없으므로 실행 종료와 목표 달성을 구분하고 `goal_verified=false`로 보고한다.
 
+`ReconScheduler`는 route에서 network discovery, HTTP service fingerprint, origin별 crawl·browser·content discovery·비침투형 template scan intent를 만든다. intent는 capability, target, parameters, 근거 asset, facet, 예상 asset type, priority를 가진다. ModelPlanner는 pending intent가 있으면 capability, target, parameters를 바꾸지 않고 하나를 골라야 한다. 실행 결과의 evidence ID는 해당 coverage facet에 연결한다.
+
 ## 현재 완료 조건
 
 - Mission에는 목표 이외의 시작 target이 없다.
@@ -83,11 +88,18 @@ Playwright storage state는 `mission_id/session` 단위로 분리하고 권한 `
 - `/goal` 실행 결과가 모델의 종료 판단을 목표 달성으로 표시하지 않는다.
 - Arena profile의 허용 범위가 Agent DB와 `/goal` 결과에 포함되지 않는다.
 - 모델이 관찰하지 않은 폼, 인덱스, 필드명으로 제출을 시도하면 실행 전에 거부한다.
+- 같은 관측 상태에서 scheduler를 반복 실행해도 recon intent가 중복 생성되지 않는다.
+- 동일 intent는 lease가 만료되기 전까지 다른 worker가 claim할 수 없다.
+- 만료된 lease는 pending으로 회수돼 다시 실행할 수 있다.
+- lease를 잃은 worker는 늦게 도착한 결과로 intent 상태를 덮어쓸 수 없다.
+- 완료된 coverage facet은 실행 evidence ID를 가진다.
+- failed·blocked coverage가 남으면 미션을 완료로 표시하지 않는다.
+- 모델 문맥에는 pending recon intent와 coverage가 들어가지만 Arena policy는 들어가지 않는다.
 
 ## 이후 단계
 
-- V1.3: 상세 정찰, Coverage Ledger, Hypothesis Graph, intent queue, recon worker
-- V1.4: planner/worker 병렬 실행, raw HTTP, 관찰된 요소 click, finding 검증기
+- V1.3 잔여: neighbor·DNS·TLS·API coverage, coverage invalidation, 실제 병렬 recon worker
+- V1.4: Hypothesis Graph, Task Dependency Graph, raw HTTP, 관찰된 요소 click, finding 검증기
 - V1.5: API, JWT, GraphQL, SQL 검증 capability
 - V1.6: foothold, 자격증명, privilege, 내부망 피벗 상태 모델
 - V1.7: 목표별 독립 평가기와 제한형 서비스 차단 실행기

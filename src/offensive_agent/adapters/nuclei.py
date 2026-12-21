@@ -22,7 +22,7 @@ class NucleiAdapter(ToolAdapter):
         "rate": {"type": "integer", "minimum": 1, "maximum": 50},
         "severity": {
             "type": "string",
-            "enum": ["info", "low", "medium", "high", "critical"],
+            "description": "comma-separated subset of info,low,medium,high,critical",
         },
     }
 

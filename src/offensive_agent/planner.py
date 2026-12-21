@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from offensive_agent.models import Action
+from offensive_agent.models import Action, ReconIntentStatus
 from offensive_agent.storage import SQLiteStore
 
 
@@ -25,6 +25,18 @@ class ReconPlanner:
     """Deterministic frontier planner used to validate the V1 control loop."""
 
     def next_action(self, store: SQLiteStore, mission_id: str) -> Action | None:
+        pending = store.list_recon_intents(
+            mission_id, status=ReconIntentStatus.PENDING
+        )
+        if pending:
+            selected = pending[0]
+            return Action(
+                capability=selected["capability"],
+                target=selected["target"],
+                parameters=selected["parameters"],
+                rationale=selected["rationale"],
+            )
+
         local_observation = Action(
             capability="observe_local_network",
             target="local",

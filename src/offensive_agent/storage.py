@@ -9,11 +9,14 @@ from typing import Any, Iterable
 from offensive_agent.models import (
     Action,
     Artifact,
+    CoverageState,
     JobStatus,
     Mission,
     MissionStatus,
     Objective,
     ObservationEvent,
+    ReconIntent,
+    ReconIntentStatus,
     Relation,
     ToolJob,
 )
@@ -104,6 +107,44 @@ CREATE TABLE IF NOT EXISTS relations (
     evidence_ids_json TEXT NOT NULL,
     PRIMARY KEY (mission_id, source_key, relation, target_key)
 );
+
+CREATE TABLE IF NOT EXISTS recon_intents (
+    intent_id TEXT PRIMARY KEY,
+    mission_id TEXT NOT NULL REFERENCES missions(mission_id) ON DELETE CASCADE,
+    asset_key TEXT NOT NULL,
+    facet TEXT NOT NULL,
+    capability TEXT NOT NULL,
+    target TEXT NOT NULL,
+    parameters_json TEXT NOT NULL,
+    rationale TEXT NOT NULL,
+    action_fingerprint TEXT NOT NULL,
+    expected_asset_types_json TEXT NOT NULL,
+    priority INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    lease_owner TEXT,
+    lease_expires_at TEXT,
+    evidence_id TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (mission_id, action_fingerprint)
+);
+CREATE INDEX IF NOT EXISTS idx_recon_intents_frontier
+    ON recon_intents(mission_id, status, priority DESC, created_at);
+
+CREATE TABLE IF NOT EXISTS coverage_ledger (
+    mission_id TEXT NOT NULL REFERENCES missions(mission_id) ON DELETE CASCADE,
+    asset_key TEXT NOT NULL,
+    facet TEXT NOT NULL,
+    state TEXT NOT NULL,
+    action_fingerprint TEXT NOT NULL,
+    evidence_ids_json TEXT NOT NULL,
+    last_error TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (mission_id, asset_key, facet)
+);
+CREATE INDEX IF NOT EXISTS idx_coverage_mission_state
+    ON coverage_ledger(mission_id, state);
 """
 
 
@@ -396,12 +437,304 @@ class SQLiteStore:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    def enqueue_recon_intents(self, intents: Iterable[ReconIntent]) -> int:
+        inserted = 0
+        with self._connection:
+            for intent in intents:
+                cursor = self._connection.execute(
+                    """INSERT OR IGNORE INTO recon_intents (
+                           intent_id, mission_id, asset_key, facet, capability,
+                           target, parameters_json, rationale, action_fingerprint,
+                           expected_asset_types_json, priority, status,
+                           lease_owner, lease_expires_at, evidence_id, last_error,
+                           created_at, updated_at
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL,
+                                 NULL, NULL, ?, ?)""",
+                    (
+                        intent.intent_id,
+                        intent.mission_id,
+                        intent.asset_key,
+                        intent.facet,
+                        intent.action.capability,
+                        intent.action.target,
+                        json.dumps(
+                            intent.action.parameters,
+                            ensure_ascii=False,
+                            sort_keys=True,
+                        ),
+                        intent.action.rationale,
+                        intent.action.fingerprint,
+                        json.dumps(intent.expected_asset_types),
+                        intent.priority,
+                        intent.status.value,
+                        intent.created_at,
+                        intent.created_at,
+                    ),
+                )
+                if cursor.rowcount != 1:
+                    continue
+                inserted += 1
+                self._connection.execute(
+                    """INSERT INTO coverage_ledger (
+                           mission_id, asset_key, facet, state,
+                           action_fingerprint, evidence_ids_json,
+                           last_error, updated_at
+                       ) VALUES (?, ?, ?, ?, ?, '[]', NULL, ?)
+                       ON CONFLICT(mission_id, asset_key, facet) DO UPDATE SET
+                           state = excluded.state,
+                           action_fingerprint = excluded.action_fingerprint,
+                           last_error = NULL,
+                           updated_at = excluded.updated_at
+                       WHERE coverage_ledger.state = ?""",
+                    (
+                        intent.mission_id,
+                        intent.asset_key,
+                        intent.facet,
+                        CoverageState.PENDING.value,
+                        intent.action.fingerprint,
+                        intent.created_at,
+                        CoverageState.INVALIDATED.value,
+                    ),
+                )
+        return inserted
+
+    def list_recon_intents(
+        self,
+        mission_id: str,
+        status: ReconIntentStatus | str | None = None,
+    ) -> list[dict[str, Any]]:
+        query = "SELECT * FROM recon_intents WHERE mission_id = ?"
+        parameters: tuple[Any, ...] = (mission_id,)
+        if status is not None:
+            status_value = (
+                status.value if isinstance(status, ReconIntentStatus) else status
+            )
+            query += " AND status = ?"
+            parameters += (status_value,)
+        query += " ORDER BY priority DESC, created_at, intent_id"
+        rows = self._connection.execute(query, parameters).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item["parameters"] = json.loads(item.pop("parameters_json"))
+            item["expected_asset_types"] = json.loads(
+                item.pop("expected_asset_types_json")
+            )
+            result.append(item)
+        return result
+
+    def list_coverage(self, mission_id: str) -> list[dict[str, Any]]:
+        rows = self._connection.execute(
+            """SELECT * FROM coverage_ledger
+               WHERE mission_id = ?
+               ORDER BY asset_key, facet""",
+            (mission_id,),
+        ).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item["evidence_ids"] = json.loads(item.pop("evidence_ids_json"))
+            result.append(item)
+        return result
+
+    def claim_recon_intent(
+        self,
+        mission_id: str,
+        action_fingerprint: str,
+        *,
+        worker_id: str,
+        now: str,
+        lease_expires_at: str,
+    ) -> tuple[str | None, bool]:
+        self._connection.execute("BEGIN IMMEDIATE")
+        try:
+            row = self._connection.execute(
+                """SELECT * FROM recon_intents
+                   WHERE mission_id = ? AND action_fingerprint = ?""",
+                (mission_id, action_fingerprint),
+            ).fetchone()
+            if row is None:
+                self._connection.commit()
+                return None, False
+            claimable = row["status"] == ReconIntentStatus.PENDING.value or (
+                row["status"] == ReconIntentStatus.RUNNING.value
+                and row["lease_expires_at"] is not None
+                and row["lease_expires_at"] <= now
+            )
+            if not claimable:
+                self._connection.commit()
+                return None, True
+            self._connection.execute(
+                """UPDATE recon_intents
+                   SET status = ?, lease_owner = ?, lease_expires_at = ?,
+                       updated_at = ?, last_error = NULL
+                   WHERE intent_id = ?""",
+                (
+                    ReconIntentStatus.RUNNING.value,
+                    worker_id,
+                    lease_expires_at,
+                    now,
+                    row["intent_id"],
+                ),
+            )
+            self._connection.execute(
+                """UPDATE coverage_ledger
+                   SET state = ?, last_error = NULL, updated_at = ?
+                   WHERE mission_id = ? AND asset_key = ? AND facet = ?""",
+                (
+                    CoverageState.RUNNING.value,
+                    now,
+                    mission_id,
+                    row["asset_key"],
+                    row["facet"],
+                ),
+            )
+            self._connection.commit()
+            return str(row["intent_id"]), True
+        except Exception:
+            self._connection.rollback()
+            raise
+
+    def requeue_expired_recon_intents(self, mission_id: str, *, now: str) -> int:
+        self._connection.execute("BEGIN IMMEDIATE")
+        try:
+            expired = self._connection.execute(
+                """SELECT intent_id, asset_key, facet
+                   FROM recon_intents
+                   WHERE mission_id = ? AND status = ?
+                     AND lease_expires_at IS NOT NULL
+                     AND lease_expires_at <= ?""",
+                (mission_id, ReconIntentStatus.RUNNING.value, now),
+            ).fetchall()
+            if not expired:
+                self._connection.commit()
+                return 0
+            intent_ids = [str(row["intent_id"]) for row in expired]
+            placeholders = ",".join("?" for _ in intent_ids)
+            self._connection.execute(
+                f"""UPDATE recon_intents
+                    SET status = ?, lease_owner = NULL, lease_expires_at = NULL,
+                        updated_at = ?, last_error = ?
+                    WHERE intent_id IN ({placeholders})""",
+                (
+                    ReconIntentStatus.PENDING.value,
+                    now,
+                    "worker lease expired before completion",
+                    *intent_ids,
+                ),
+            )
+            for row in expired:
+                self._connection.execute(
+                    """UPDATE coverage_ledger
+                       SET state = ?, last_error = ?, updated_at = ?
+                       WHERE mission_id = ? AND asset_key = ? AND facet = ?""",
+                    (
+                        CoverageState.PENDING.value,
+                        "worker lease expired before completion",
+                        now,
+                        mission_id,
+                        row["asset_key"],
+                        row["facet"],
+                    ),
+                )
+            self._connection.commit()
+            return len(expired)
+        except Exception:
+            self._connection.rollback()
+            raise
+
+    def finish_recon_intent(
+        self,
+        intent_id: str | None,
+        *,
+        worker_id: str,
+        status: ReconIntentStatus,
+        updated_at: str,
+        evidence_id: str | None = None,
+        error: str | None = None,
+    ) -> None:
+        if intent_id is None:
+            return
+        coverage_states = {
+            ReconIntentStatus.COMPLETED: CoverageState.COMPLETE,
+            ReconIntentStatus.FAILED: CoverageState.FAILED,
+            ReconIntentStatus.BLOCKED: CoverageState.BLOCKED,
+        }
+        if status not in coverage_states:
+            raise ValueError(f"unsupported final recon intent status: {status}")
+        if status == ReconIntentStatus.COMPLETED and evidence_id is None:
+            raise ValueError("completed recon intent requires evidence")
+        self._connection.execute("BEGIN IMMEDIATE")
+        try:
+            row = self._connection.execute(
+                "SELECT * FROM recon_intents WHERE intent_id = ?", (intent_id,)
+            ).fetchone()
+            if row is None:
+                raise KeyError(f"unknown recon intent: {intent_id}")
+            if (
+                row["status"] != ReconIntentStatus.RUNNING.value
+                or row["lease_owner"] != worker_id
+                or (
+                    row["lease_expires_at"] is not None
+                    and row["lease_expires_at"] < updated_at
+                )
+            ):
+                raise RuntimeError(
+                    "recon intent lease is expired or owned by another worker"
+                )
+            self._connection.execute(
+                """UPDATE recon_intents
+                   SET status = ?, lease_owner = NULL, lease_expires_at = NULL,
+                       evidence_id = ?, last_error = ?, updated_at = ?
+                   WHERE intent_id = ?""",
+                (
+                    status.value,
+                    evidence_id,
+                    error,
+                    updated_at,
+                    intent_id,
+                ),
+            )
+            coverage = self._connection.execute(
+                """SELECT evidence_ids_json FROM coverage_ledger
+                   WHERE mission_id = ? AND asset_key = ? AND facet = ?""",
+                (row["mission_id"], row["asset_key"], row["facet"]),
+            ).fetchone()
+            evidence_ids = json.loads(coverage["evidence_ids_json"])
+            if evidence_id and evidence_id not in evidence_ids:
+                evidence_ids.append(evidence_id)
+            self._connection.execute(
+                """UPDATE coverage_ledger
+                   SET state = ?, evidence_ids_json = ?, last_error = ?,
+                       updated_at = ?
+                   WHERE mission_id = ? AND asset_key = ? AND facet = ?""",
+                (
+                    coverage_states[status].value,
+                    json.dumps(evidence_ids),
+                    error,
+                    updated_at,
+                    row["mission_id"],
+                    row["asset_key"],
+                    row["facet"],
+                ),
+            )
+            self._connection.commit()
+        except Exception:
+            self._connection.rollback()
+            raise
+
     def summary(self, mission_id: str) -> dict[str, Any]:
         mission = self.get_mission(mission_id)
         assets = self.list_assets(mission_id)
         counts: dict[str, int] = {}
         for asset in assets:
             counts[asset["asset_type"]] = counts.get(asset["asset_type"], 0) + 1
+        intent_counts: dict[str, int] = {}
+        for intent in self.list_recon_intents(mission_id):
+            intent_counts[intent["status"]] = intent_counts.get(intent["status"], 0) + 1
+        coverage_counts: dict[str, int] = {}
+        for item in self.list_coverage(mission_id):
+            coverage_counts[item["state"]] = coverage_counts.get(item["state"], 0) + 1
         return {
             "mission_id": mission_id,
             "objective": mission.objective.value,
@@ -409,4 +742,6 @@ class SQLiteStore:
             "jobs": self.count_jobs(mission_id),
             "rejected_actions": self.count_attempts(mission_id),
             "assets": counts,
+            "recon_intents": intent_counts,
+            "coverage": coverage_counts,
         }

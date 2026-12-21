@@ -13,6 +13,7 @@ from offensive_agent.models import (
     Mission,
     Objective,
     ObservationEvent,
+    ReconIntent,
     ToolJob,
     utc_now,
 )
@@ -194,6 +195,51 @@ class ModelPlannerTest(unittest.TestCase):
         action = planner.next_action(self.store, self.mission.mission_id)
         self.assertEqual(action.parameters["rate"], 10)
         self.assertEqual(len(client.calls), 2)
+
+    def test_pending_recon_intent_must_be_selected_without_parameter_drift(self) -> None:
+        self._record_network()
+        expected = Action(
+            "discover_network",
+            "192.0.2.0/24",
+            {"timing": "T3", "top_ports": 1000},
+        )
+        self.store.enqueue_recon_intents(
+            [
+                ReconIntent.create(
+                    mission_id=self.mission.mission_id,
+                    asset_key="network:192.0.2.0/24",
+                    facet="host_and_service_discovery",
+                    action=expected,
+                    expected_asset_types=("host", "service"),
+                    priority=90,
+                )
+            ]
+        )
+        client = FakeClient(
+            [
+                {
+                    "decision": "act",
+                    "capability": "discover_network",
+                    "target": "192.0.2.0/24",
+                    "parameters": {"timing": "T4", "top_ports": 1000},
+                    "rationale": "Alter the queued parameters.",
+                },
+                {
+                    "decision": "act",
+                    "capability": "discover_network",
+                    "target": "192.0.2.0/24",
+                    "parameters": {"timing": "T3", "top_ports": 1000},
+                    "rationale": "Execute the grounded recon intent.",
+                },
+            ]
+        )
+        planner = ModelPlanner(client=client, registry=self.registry)
+        selected = planner.next_action(self.store, self.mission.mission_id)
+        self.assertEqual(selected.parameters, expected.parameters)
+        self.assertEqual(len(client.calls), 2)
+        serialized = json.dumps(client.calls[0])
+        self.assertIn("host_and_service_discovery", serialized)
+        self.assertNotIn("allowed_targets", serialized)
 
     def test_submit_form_rejects_unobserved_field_then_replans(self) -> None:
         action = Action("browse_http", "http://192.0.2.15/login")

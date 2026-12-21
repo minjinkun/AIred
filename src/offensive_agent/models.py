@@ -53,6 +53,23 @@ class JobStatus(StrEnum):
     PARSE_FAILED = "parse_failed"
 
 
+class ReconIntentStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    BLOCKED = "blocked"
+
+
+class CoverageState(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETE = "complete"
+    FAILED = "failed"
+    BLOCKED = "blocked"
+    INVALIDATED = "invalidated"
+
+
 @dataclass(frozen=True)
 class Mission:
     mission_id: str
@@ -136,6 +153,44 @@ class Action:
 
 
 @dataclass(frozen=True)
+class ReconIntent:
+    intent_id: str
+    mission_id: str
+    asset_key: str
+    facet: str
+    action: Action
+    expected_asset_types: tuple[str, ...]
+    priority: int
+    status: ReconIntentStatus = ReconIntentStatus.PENDING
+    created_at: str = field(default_factory=utc_now)
+
+    @classmethod
+    def create(
+        cls,
+        *,
+        mission_id: str,
+        asset_key: str,
+        facet: str,
+        action: Action,
+        expected_asset_types: tuple[str, ...],
+        priority: int,
+    ) -> "ReconIntent":
+        if not asset_key or not facet:
+            raise ValueError("recon intent requires an asset key and facet")
+        if not 0 <= priority <= 100:
+            raise ValueError("recon intent priority must be between 0 and 100")
+        return cls(
+            intent_id=new_id("intent"),
+            mission_id=mission_id,
+            asset_key=asset_key,
+            facet=facet,
+            action=action,
+            expected_asset_types=expected_asset_types,
+            priority=priority,
+        )
+
+
+@dataclass(frozen=True)
 class Relation:
     source_key: str
     relation: str
@@ -187,6 +242,7 @@ class Artifact:
 class StepResult:
     state: str
     action: Action | None = None
+    intent_id: str | None = None
     job_id: str | None = None
     event_count: int = 0
     message: str = ""

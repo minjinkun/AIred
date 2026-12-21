@@ -84,7 +84,7 @@ PYTHONPATH=src .venv/bin/python -m offensive_agent \
 }
 ```
 
-`complete`는 플래너가 더 실행할 행동이 없다고 판단했다는 뜻이다. 정보 탈취 성공을 뜻하지 않는다. 현재 독립 목표 평가기가 없기 때문에 `goal_verified`는 항상 `false`다.
+`complete`는 실행 가능한 정찰 intent가 없고 모든 coverage facet이 완료됐다는 뜻이다. 정보 탈취 성공을 뜻하지 않는다. 현재 독립 목표 평가기가 없기 때문에 `goal_verified`는 항상 `false`다.
 
 ## 5. 중단된 미션 확인과 재개
 
@@ -94,6 +94,14 @@ PYTHONPATH=src .venv/bin/python -m offensive_agent \
 PYTHONPATH=src .venv/bin/python -m offensive_agent \
   --db var/state.db --arena-db var/arena.db \
   status --mission <MISSION_ID> --assets
+```
+
+정찰 queue, coverage 상태, 실패 원인은 `--recon`으로 함께 확인한다.
+
+```bash
+PYTHONPATH=src .venv/bin/python -m offensive_agent \
+  --db var/state.db --arena-db var/arena.db \
+  status --mission <MISSION_ID> --assets --recon
 ```
 
 step 제한으로 멈춘 `ready` 미션은 이어서 실행할 수 있다.

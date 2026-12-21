@@ -22,6 +22,7 @@ from offensive_agent.models import ArenaPolicy, ArenaProfile, Mission, Objective
 from offensive_agent.model_client import OpenAICompatibleClient
 from offensive_agent.model_planner import ModelPlanner
 from offensive_agent.planner import Planner, ReconPlanner
+from offensive_agent.recon import ReconScheduler
 from offensive_agent.registry import ToolRegistry
 from offensive_agent.storage import SQLiteStore
 
@@ -123,6 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
     status_parser = subparsers.add_parser("status", help="show mission state")
     status_parser.add_argument("--mission", required=True)
     status_parser.add_argument("--assets", action="store_true")
+    status_parser.add_argument("--recon", action="store_true")
 
     subparsers.add_parser("doctor", help="show tool availability")
     return parser
@@ -138,6 +140,7 @@ def _make_engine(
         evidence_store=EvidenceStore(args.artifacts),
         registry=registry,
         planner=_make_planner(args, registry),
+        recon_scheduler=ReconScheduler(registry),
     )
 
 
@@ -285,6 +288,11 @@ def main(argv: list[str] | None = None) -> int:
                 result = store.summary(args.mission)
                 if args.assets:
                     result["asset_details"] = store.list_assets(args.mission)
+                if args.recon:
+                    result["recon_intent_details"] = store.list_recon_intents(
+                        args.mission
+                    )
+                    result["coverage_details"] = store.list_coverage(args.mission)
                 _print(result)
                 return 0
 

@@ -16,6 +16,7 @@ from offensive_agent.models import (
     Relation,
 )
 from offensive_agent.registry import ToolRegistry
+from offensive_agent.recon import ReconScheduler
 from offensive_agent.storage import SQLiteStore
 
 
@@ -152,23 +153,26 @@ class EngineIntegrationTest(unittest.TestCase):
                 )
                 store.create_mission(mission)
                 arena_store.configure(policy)
+                registry = ToolRegistry(
+                    [
+                        FixtureRouteAdapter(),
+                        FixtureDiscoveryAdapter(),
+                        FixtureHttpAdapter(),
+                    ]
+                )
                 engine = ReconEngine(
                     store=store,
                     arena_store=arena_store,
                     evidence_store=EvidenceStore(root / "artifacts"),
-                    registry=ToolRegistry(
-                        [
-                            FixtureRouteAdapter(),
-                            FixtureDiscoveryAdapter(),
-                            FixtureHttpAdapter(),
-                        ]
-                    ),
+                    registry=registry,
+                    recon_scheduler=ReconScheduler(registry),
                 )
 
                 route = engine.step(mission.mission_id)
                 self.assertEqual(route.state, "succeeded")
                 self.assertEqual(route.action.capability, "observe_local_network")
                 self.assertEqual(route.event_count, 1)
+                self.assertIsNotNone(route.intent_id)
 
                 discovery = engine.step(mission.mission_id)
                 self.assertEqual(discovery.state, "succeeded")
@@ -189,6 +193,13 @@ class EngineIntegrationTest(unittest.TestCase):
 
                 complete = engine.step(mission.mission_id)
                 self.assertEqual(complete.state, "complete")
+                intents = store.list_recon_intents(mission.mission_id)
+                self.assertEqual(len(intents), 3)
+                self.assertEqual({item["status"] for item in intents}, {"completed"})
+                coverage = store.list_coverage(mission.mission_id)
+                self.assertEqual(len(coverage), 3)
+                self.assertEqual({item["state"] for item in coverage}, {"complete"})
+                self.assertTrue(all(item["evidence_ids"] for item in coverage))
 
     def test_scope_rejection_runs_no_tool_and_reveals_no_policy_value(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -219,6 +230,42 @@ class EngineIntegrationTest(unittest.TestCase):
                 self.assertEqual(store.count_jobs(mission.mission_id), 0)
                 self.assertEqual(store.count_attempts(mission.mission_id), 1)
                 self.assertNotIn("192.0.2.0/24", result.message)
+
+    def test_blocked_coverage_is_not_reported_as_complete(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with (
+                SQLiteStore(root / "state.db") as store,
+                ArenaStore(root / "arena.db") as arena_store,
+            ):
+                mission = Mission.create(Objective.INFORMATION_THEFT)
+                store.create_mission(mission)
+                arena_store.configure(
+                    ArenaPolicy(
+                        mission_id=mission.mission_id,
+                        allowed_targets=("198.51.100.0/24",),
+                    )
+                )
+                registry = ToolRegistry(
+                    [FixtureRouteAdapter(), FixtureDiscoveryAdapter()]
+                )
+                engine = ReconEngine(
+                    store=store,
+                    arena_store=arena_store,
+                    evidence_store=EvidenceStore(root / "artifacts"),
+                    registry=registry,
+                    recon_scheduler=ReconScheduler(registry),
+                )
+
+                self.assertEqual(engine.step(mission.mission_id).state, "succeeded")
+                self.assertEqual(
+                    engine.step(mission.mission_id).state, "scope_rejected"
+                )
+                incomplete = engine.step(mission.mission_id)
+                self.assertEqual(incomplete.state, "recon_incomplete")
+                self.assertEqual(
+                    store.get_mission(mission.mission_id).status.value, "blocked"
+                )
 
 
 if __name__ == "__main__":

@@ -119,3 +119,21 @@ worker는 임의 target을 만들지 않는다. planner가 observation에 근거
 - 정찰 종료가 고정 횟수가 아니라 coverage와 정보 이득으로 결정된다.
 - 모든 정찰 사실과 가설이 원본 evidence ID로 이어진다.
 - 방어가 응답을 바꾸면 관련 coverage를 무효화하고 재정찰한다.
+
+## 현재 구현 상태
+
+첫 수직 슬라이스는 구현됐다.
+
+- `ReconScheduler`가 route, network, HTTP service, endpoint 관측을 durable intent로 투영한다.
+- 같은 HTTP origin에서는 가장 얕은 endpoint 하나만 deep recon root로 선택해 도구 실행 폭발을 막는다.
+- SQLite intent queue는 priority, 상태, worker lease, 만료 시각, evidence를 저장한다.
+- 만료된 lease는 pending으로 회수해 worker 중단 뒤에도 재개할 수 있다.
+- 완료 전이에 lease 소유자를 검사해 늦게 도착한 이전 worker 결과를 거부한다.
+- Coverage Ledger는 asset과 facet별로 pending, running, complete, failed, blocked 상태를 저장한다.
+- 결정론적 planner와 ModelPlanner가 같은 pending queue를 사용한다.
+- ModelPlanner는 queued capability, target, parameters를 바꿀 수 없다.
+- scope 거부, 예산 소진, 도구 실패, parse 실패가 intent와 coverage 상태에 반영된다.
+- failed·blocked facet이 남으면 frontier가 비어도 미션을 완료 처리하지 않는다.
+- `status --recon`으로 queue와 coverage를 확인할 수 있다.
+
+아직 별도 worker process를 여러 개 띄우지는 않는다. lease와 claim transaction까지만 구현했으므로 현재 CLI는 한 번에 intent 하나를 실행한다. neighbor·DNS·TLS·API 전용 facet과 방어 반응에 따른 coverage invalidation도 남아 있다.
