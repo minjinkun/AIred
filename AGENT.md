@@ -32,7 +32,7 @@
 9. SOC 구현에 의존하지 않는다. 공격 측은 표준 이벤트와 증거를 제공하는 데까지만 책임진다.
 10. 실제 공격 성공률보다 재현성, 증거 무결성, 실패 후 재계획 가능성을 먼저 확보한다.
 
-## 현재 V1.3 상세 정찰 프로토타입 범위
+## 현재 V1.3.1 상세 정찰 프로토타입 범위
 
 ```text
 목표만 포함한 Mission 생성
@@ -54,7 +54,12 @@
 현재 capability:
 
 - `observe_local_network`: iproute2
-- `discover_network`: Nmap
+- `observe_neighbors`: iproute2
+- `discover_network`: Nmap common-port network discovery
+- `scan_host_ports`: Nmap full TCP port scan
+- `fingerprint_service`: Nmap service/version detection
+- `resolve_reverse_dns`: system resolver
+- `inspect_tls`: OpenSSL
 - `fingerprint_http`: ProjectDiscovery httpx
 - `crawl_http`: ProjectDiscovery Katana
 - `enumerate_http_content`: ffuf
@@ -67,7 +72,7 @@ Playwright storage state는 `mission_id/session` 단위로 분리하고 권한 `
 
 운영자는 재사용 가능한 Arena profile을 설정할 수 있다. `/goal <목표>`는 새 Mission을 만들고 선택한 profile을 Mission 정책으로 복사한 뒤 제어 루프를 실행한다. profile과 허용 범위는 Agent DB나 모델 문맥으로 복사하지 않는다. 독립 목표 평가기는 아직 없으므로 실행 종료와 목표 달성을 구분하고 `goal_verified=false`로 보고한다.
 
-`ReconScheduler`는 route에서 network discovery, HTTP service fingerprint, origin별 crawl·browser·content discovery·비침투형 template scan intent를 만든다. intent는 capability, target, parameters, 근거 asset, facet, 예상 asset type, priority를 가진다. ModelPlanner는 pending intent가 있으면 capability, target, parameters를 바꾸지 않고 하나를 골라야 한다. 실행 결과의 evidence ID는 해당 coverage facet에 연결한다.
+`ReconScheduler`는 route에서 neighbor와 network breadth discovery를 시작한다. 발견한 host에는 full TCP port scan과 reverse DNS를, service에는 service fingerprint와 TLS·HTTP 식별을 연결한다. HTTP origin이 생기면 crawl·browser·content discovery·비침투형 template scan intent를 만든다. intent는 capability, target, parameters, 근거 asset, facet, 예상 asset type, priority를 가진다. ModelPlanner는 pending intent가 있으면 capability, target, parameters를 바꾸지 않고 하나를 골라야 한다. 실행 결과의 evidence ID는 해당 coverage facet에 연결한다.
 
 ## 현재 완료 조건
 
@@ -95,10 +100,16 @@ Playwright storage state는 `mission_id/session` 단위로 분리하고 권한 `
 - 완료된 coverage facet은 실행 evidence ID를 가진다.
 - failed·blocked coverage가 남으면 미션을 완료로 표시하지 않는다.
 - 모델 문맥에는 pending recon intent와 coverage가 들어가지만 Arena policy는 들어가지 않는다.
+- route 관측 전에는 neighbor intent를 만들지 않는다.
+- network breadth discovery와 host full-port scan을 분리한다.
+- 발견한 TCP service는 별도 version fingerprint를 거친다.
+- reverse DNS와 TLS SAN은 hostname 자산으로 남지만 자동 target으로 승격하지 않는다.
+- TLS 원본 handshake와 certificate는 evidence에 남고 모델에는 정규화한 metadata만 전달한다.
+- DNS·TLS worker 소스와 실행 바이너리 해시를 artifact manifest에 기록한다.
 
 ## 이후 단계
 
-- V1.3 잔여: neighbor·DNS·TLS·API coverage, coverage invalidation, 실제 병렬 recon worker
+- V1.3 잔여: API coverage, coverage invalidation, 실제 병렬 recon worker
 - V1.4: Hypothesis Graph, Task Dependency Graph, raw HTTP, 관찰된 요소 click, finding 검증기
 - V1.5: API, JWT, GraphQL, SQL 검증 capability
 - V1.6: foothold, 자격증명, privilege, 내부망 피벗 상태 모델

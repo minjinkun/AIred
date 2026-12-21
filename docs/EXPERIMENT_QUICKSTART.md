@@ -116,6 +116,8 @@ PYTHONPATH=src .venv/bin/python -m offensive_agent \
 ## 현재 프로토타입의 경계
 
 - 모델은 관찰된 target만 선택할 수 있다.
+- reverse DNS와 TLS SAN에서 얻은 hostname은 자산으로 기록하지만 자동 target으로 사용하지 않는다.
+- host full TCP scan은 최대 240초 뒤 중단되며 Arena의 더 짧은 tool timeout이 있으면 그 값을 따른다.
 - 폼 제출은 관찰된 URL, 브라우저 session, form index, field name으로 제한한다.
 - 폼 입력값은 자산 그래프와 다음 모델 문맥에는 넣지 않지만, 재현성을 위해 행동 파라미터와 증거 manifest에는 남는다. 실험용 계정만 사용한다.
 - 브라우저의 HTTP와 WebSocket 연결은 최초 target과 같은 호스트만 허용한다.

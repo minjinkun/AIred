@@ -122,9 +122,17 @@ worker는 임의 target을 만들지 않는다. planner가 observation에 근거
 
 ## 현재 구현 상태
 
-첫 수직 슬라이스는 구현됐다.
+V1.3.1 수직 슬라이스까지 구현됐다.
 
-- `ReconScheduler`가 route, network, HTTP service, endpoint 관측을 durable intent로 투영한다.
+- `ReconScheduler`가 route, neighbor, network, host, service, endpoint 관측을 durable intent로 투영한다.
+- network common-port 탐색, host full TCP port 탐색, service fingerprint를 서로 다른 facet으로 기록한다.
+- breadth scan은 common port가 실제로 열린 주소만 host로 승격해 full scan 폭발을 막는다.
+- full TCP scan은 connect scan, 재시도 2회, host timeout 240초로 제한한다.
+- reverse DNS 결과를 hostname 자산으로 저장하되 바로 실행 target으로 승격하지 않는다.
+- TLS protocol, cipher, certificate fingerprint, subject, issuer, validity, SAN을 evidence와 자산 그래프에 남긴다.
+- TLS 후보가 실제 TLS가 아니면 실패 대신 음성 service observation으로 기록한다.
+- TLS worker의 원본 OpenSSL 출력은 artifact에 보존하고 모델에는 정규화한 certificate metadata만 전달한다.
+- DNS·TLS worker 소스와 Python·OpenSSL 실행 파일 해시를 artifact provenance에 기록한다.
 - 같은 HTTP origin에서는 가장 얕은 endpoint 하나만 deep recon root로 선택해 도구 실행 폭발을 막는다.
 - SQLite intent queue는 priority, 상태, worker lease, 만료 시각, evidence를 저장한다.
 - 만료된 lease는 pending으로 회수해 worker 중단 뒤에도 재개할 수 있다.
@@ -136,4 +144,4 @@ worker는 임의 target을 만들지 않는다. planner가 observation에 근거
 - failed·blocked facet이 남으면 frontier가 비어도 미션을 완료 처리하지 않는다.
 - `status --recon`으로 queue와 coverage를 확인할 수 있다.
 
-아직 별도 worker process를 여러 개 띄우지는 않는다. lease와 claim transaction까지만 구현했으므로 현재 CLI는 한 번에 intent 하나를 실행한다. neighbor·DNS·TLS·API 전용 facet과 방어 반응에 따른 coverage invalidation도 남아 있다.
+아직 별도 worker process를 여러 개 띄우지는 않는다. lease와 claim transaction까지만 구현했으므로 현재 CLI는 한 번에 intent 하나를 실행한다. API 전용 facet과 방어 반응에 따른 coverage invalidation도 남아 있다.

@@ -1,0 +1,13 @@
+{
+  "schema": "aired.tls.v1",
+  "target": "192.0.2.15:443",
+  "host": "192.0.2.15",
+  "port": 443,
+  "server_name": "192.0.2.15",
+  "tls_detected": false,
+  "protocol": null,
+  "cipher": null,
+  "certificate": null,
+  "probe_error": "no_peer_certificate",
+  "raw": {}
+}

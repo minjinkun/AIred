@@ -53,7 +53,12 @@ class ReconSchedulerTest(unittest.TestCase):
                 AvailableAdapter(capability)
                 for capability in (
                     "observe_local_network",
+                    "observe_neighbors",
                     "discover_network",
+                    "scan_host_ports",
+                    "resolve_reverse_dns",
+                    "fingerprint_service",
+                    "inspect_tls",
                     "fingerprint_http",
                     "crawl_http",
                     "browse_http",
@@ -105,9 +110,30 @@ class ReconSchedulerTest(unittest.TestCase):
                 ObservationEvent(
                     mission_id=self.mission.mission_id,
                     source_tool="fixture",
+                    asset_type="host",
+                    asset_key="host:192.0.2.15",
+                    facts={"address": "192.0.2.15", "state": "up"},
+                    evidence_id="evidence_surface",
+                ),
+                ObservationEvent(
+                    mission_id=self.mission.mission_id,
+                    source_tool="fixture",
                     asset_type="service",
                     asset_key="service:tcp:192.0.2.15:8080",
                     facts={"host": "192.0.2.15", "port": 8080, "name": "http"},
+                    evidence_id="evidence_surface",
+                ),
+                ObservationEvent(
+                    mission_id=self.mission.mission_id,
+                    source_tool="fixture",
+                    asset_type="service",
+                    asset_key="service:tcp:192.0.2.15:443",
+                    facts={
+                        "host": "192.0.2.15",
+                        "port": 443,
+                        "name": "https",
+                        "tunnel": "ssl",
+                    },
                     evidence_id="evidence_surface",
                 ),
                 ObservationEvent(
@@ -132,10 +158,23 @@ class ReconSchedulerTest(unittest.TestCase):
     def test_scheduler_is_idempotent_and_deep_scans_one_root_per_origin(self) -> None:
         self._record_surface()
         scheduler = ReconScheduler(self.registry)
-        self.assertEqual(scheduler.refresh(self.store, self.mission.mission_id), 7)
+        self.assertEqual(scheduler.refresh(self.store, self.mission.mission_id), 14)
         self.assertEqual(scheduler.refresh(self.store, self.mission.mission_id), 0)
         intents = self.store.list_recon_intents(self.mission.mission_id)
-        self.assertEqual(len(intents), 7)
+        self.assertEqual(len(intents), 14)
+        self.assertEqual(
+            {
+                item["facet"]
+                for item in intents
+                if item["asset_key"] == "host:192.0.2.15"
+            },
+            {"full_tcp_port_discovery", "reverse_dns"},
+        )
+        tls_intent = next(
+            item for item in intents if item["capability"] == "inspect_tls"
+        )
+        self.assertEqual(tls_intent["target"], "192.0.2.15:443")
+        self.assertEqual(tls_intent["facet"], "tls_certificate")
         deep = [
             item
             for item in intents
@@ -151,6 +190,18 @@ class ReconSchedulerTest(unittest.TestCase):
         self.assertEqual(
             {item["target"] for item in deep}, {"http://192.0.2.15:8080/"}
         )
+
+    def test_neighbor_observation_waits_for_route_or_network_evidence(self) -> None:
+        scheduler = ReconScheduler(self.registry)
+        self.assertEqual(scheduler.refresh(self.store, self.mission.mission_id), 1)
+        initial = self.store.list_recon_intents(self.mission.mission_id)
+        self.assertEqual(
+            [item["capability"] for item in initial], ["observe_local_network"]
+        )
+        self._record_surface()
+        self.assertEqual(scheduler.refresh(self.store, self.mission.mission_id), 13)
+        pending = self.store.list_recon_intents(self.mission.mission_id)
+        self.assertIn("observe_neighbors", {item["capability"] for item in pending})
 
     def test_worker_lease_blocks_race_and_can_be_reclaimed_after_expiry(self) -> None:
         action = Action("observe_local_network", "local")

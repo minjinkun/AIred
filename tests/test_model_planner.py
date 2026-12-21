@@ -65,6 +65,7 @@ class ModelPlannerTest(unittest.TestCase):
         self.registry = ToolRegistry(
             [
                 FakeAdapter("observe_local_network", "Observe local IPv4 routes."),
+                FakeAdapter("observe_neighbors", "Observe local IPv4 neighbors."),
                 FakeAdapter("discover_network", "Discover hosts and services."),
                 FakeAdapter("browse_http", "Browse an observed HTTP endpoint."),
             ]
@@ -131,6 +132,22 @@ class ModelPlannerTest(unittest.TestCase):
         self.assertIn("information_theft", serialized)
         self.assertNotIn("allowed_targets", serialized)
         self.assertNotIn("198.51.100.0/24", serialized)
+
+    def test_local_target_is_allowed_for_neighbor_observation(self) -> None:
+        client = FakeClient(
+            [
+                {
+                    "decision": "act",
+                    "capability": "observe_neighbors",
+                    "target": "local",
+                    "parameters": {},
+                    "rationale": "Observe the local neighbor cache.",
+                }
+            ]
+        )
+        planner = ModelPlanner(client=client, registry=self.registry)
+        action = planner.next_action(self.store, self.mission.mission_id)
+        self.assertEqual(action.capability, "observe_neighbors")
 
     def test_retries_an_invented_target_then_accepts_grounded_action(self) -> None:
         self._record_network()

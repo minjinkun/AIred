@@ -15,6 +15,16 @@ HTTP_SERVICE_NAMES = {
     "www",
 }
 HTTP_PORTS = {80, 443, 8000, 8008, 8080, 8081, 8443, 8888, 9000}
+TLS_SERVICE_NAMES = {
+    "https",
+    "https-alt",
+    "ssl/http",
+    "imaps",
+    "pop3s",
+    "ldaps",
+    "smtps",
+}
+TLS_PORTS = {443, 465, 636, 853, 989, 990, 992, 993, 995, 8443, 9443, 10443}
 
 
 class Planner(Protocol):
@@ -36,6 +46,8 @@ class ReconPlanner:
                 parameters=selected["parameters"],
                 rationale=selected["rationale"],
             )
+        if store.list_recon_intents(mission_id):
+            return None
 
         local_observation = Action(
             capability="observe_local_network",

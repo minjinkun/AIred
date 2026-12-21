@@ -2,13 +2,12 @@
 
 가상 쇼핑몰 Cyber Range에서 목표만 받아 정찰을 시작하는 자율 공격 에이전트 하네스다. 모델에는 `정보 탈취`, `서비스 차단` 같은 목표와 에이전트가 직접 관측한 사실만 전달한다. 실험망 주소, 허용 범위, 숨은 공격 경로는 모델 입력에 넣지 않는다.
 
-현재 V1.3 상세 정찰 수직 슬라이스까지 구현했다. 운영자가 Arena 프로필을 한 번 만든 뒤, 실험자는 `/goal 정보_탈취`처럼 목표만 입력해 새 미션을 시작할 수 있다.
+현재 V1.3.1 네트워크 상세 정찰 수직 슬라이스까지 구현했다. 운영자가 Arena 프로필을 한 번 만든 뒤, 실험자는 `/goal 정보_탈취`처럼 목표만 입력해 새 미션을 시작할 수 있다.
 
 ```text
 목표
-  → 로컬 라우팅 관측
-  → 모델이 관측 자산과 사용 가능한 capability를 보고 다음 행동 선택
-  → 자산별 Coverage Ledger와 durable recon intent 갱신
+  → 관측 자산에서 Coverage Ledger와 durable recon intent 갱신
+  → 모델이 pending intent와 사용 가능한 capability를 보고 다음 행동 선택
   → worker lease로 중복 실행 차단
   → 별도 Arena 계층이 범위와 예산 검사
   → 외부 도구 실행
@@ -21,7 +20,12 @@
 지원 capability는 다음과 같다.
 
 - `observe_local_network`: `ip route`로 현재 실행 위치의 IPv4 경로 관측
-- `discover_network`: Nmap으로 호스트와 서비스 발견
+- `observe_neighbors`: `ip neigh`로 IPv4 neighbor와 link-layer 단서 관측
+- `discover_network`: Nmap common-port 탐색으로 네트워크 범위에서 호스트 발견
+- `scan_host_ports`: 발견한 호스트의 전체 TCP 포트 탐색
+- `fingerprint_service`: 열린 TCP 서비스의 protocol, product, version 식별
+- `resolve_reverse_dns`: 관측한 IP의 PTR 이름 확인
+- `inspect_tls`: OpenSSL로 TLS protocol, cipher, certificate, SAN 관측
 - `fingerprint_http`: httpx로 HTTP 엔드포인트 식별
 - `crawl_http`: Katana로 동일 호스트 안의 링크와 API 경로 수집
 - `enumerate_http_content`: ffuf와 내장 소형 wordlist로 경로 탐색
@@ -57,7 +61,7 @@ make test
 make doctor
 ```
 
-외부 도구는 `tools.lock.json`의 버전과 릴리스 SHA-256으로 고정했다. 아래 명령은 공식 릴리스에서 httpx, Katana, ffuf, Nuclei를 내려받아 사용자 경로에 설치한다. Go toolchain은 필요하지 않다. Nmap은 운영체제 패키지 관리자로 따로 설치한다.
+외부 도구는 `tools.lock.json`의 버전과 릴리스 SHA-256으로 고정했다. 아래 명령은 공식 릴리스에서 httpx, Katana, ffuf, Nuclei를 내려받아 사용자 경로에 설치한다. Go toolchain은 필요하지 않다. Nmap, iproute2, OpenSSL은 운영체제 패키지 관리자로 설치한다.
 
 ```bash
 make install-tools

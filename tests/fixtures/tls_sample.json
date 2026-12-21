@@ -1,0 +1,21 @@
+{
+  "schema": "aired.tls.v1",
+  "target": "192.0.2.15:443",
+  "host": "192.0.2.15",
+  "port": 443,
+  "server_name": "192.0.2.15",
+  "protocol": "TLSv1.3",
+  "cipher": "TLS_AES_256_GCM_SHA384",
+  "certificate": {
+    "subject": "CN = shop.lab.example",
+    "issuer": "CN = Lab Test CA",
+    "serial": "01AB",
+    "not_before": "Jan  1 00:00:00 2026 GMT",
+    "not_after": "Jan  1 00:00:00 2027 GMT",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "san_dns": ["shop.lab.example", "api.lab.example", "*.internal.lab.example"],
+    "san_ip": ["192.0.2.15"]
+  },
+  "certificate_pem": "fixture",
+  "raw": {}
+}

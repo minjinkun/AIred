@@ -9,11 +9,16 @@ import sys
 from offensive_agent.adapters import (
     FfufAdapter,
     HttpxAdapter,
+    IpNeighborAdapter,
     IpRouteAdapter,
     KatanaAdapter,
     NmapAdapter,
+    NmapHostScanAdapter,
+    NmapServiceAdapter,
     NucleiAdapter,
     PlaywrightAdapter,
+    ReverseDnsAdapter,
+    TlsCertificateAdapter,
 )
 from offensive_agent.arena import ArenaStore
 from offensive_agent.evidence import EvidenceStore
@@ -31,7 +36,12 @@ def build_registry(session_root: str = "var/browser-sessions") -> ToolRegistry:
     return ToolRegistry(
         [
             IpRouteAdapter(),
+            IpNeighborAdapter(),
             NmapAdapter(),
+            NmapHostScanAdapter(),
+            NmapServiceAdapter(),
+            ReverseDnsAdapter(),
+            TlsCertificateAdapter(),
             HttpxAdapter(),
             KatanaAdapter(),
             FfufAdapter(),

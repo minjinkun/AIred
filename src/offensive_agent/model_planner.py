@@ -225,9 +225,10 @@ class ModelPlanner:
 
     @staticmethod
     def _validate_grounding(action: Action, assets: list[dict[str, Any]]) -> None:
-        if action.target == "local" and action.capability != "observe_local_network":
+        local_capabilities = {"observe_local_network", "observe_neighbors"}
+        if action.target == "local" and action.capability not in local_capabilities:
             raise PlannerProtocolError(
-                "the local sentinel is only valid for local network observation"
+                "the local sentinel is only valid for local network observations"
             )
         grounded = {"local"}
         for asset in assets:

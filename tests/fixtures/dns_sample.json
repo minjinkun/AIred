@@ -1,0 +1,7 @@
+{
+  "schema": "aired.dns.v1",
+  "address": "192.0.2.15",
+  "names": ["shop.lab.example", "api.lab.example", "shop.lab.example"],
+  "addresses": ["192.0.2.15"],
+  "lookup_error": null
+}
