@@ -6,7 +6,7 @@
 
 현재 실제 침투 기능은 ARTEX가 앞선다. ARTEX는 planner와 병렬 worker, 이중 그래프, Bash·HTTP 실행, MITM 트래픽 기록, finding 재검증, 브라우저 takeover, 승인 큐, sandbox egress, 대시보드까지 갖췄다. AIred는 목표 기반 정찰, 제한된 웹 상호작용, 증거 저장이 가능한 초기 프로토타입이다. 지금 AIred가 ARTEX보다 뛰어나다고 주장할 근거는 없다.
 
-AIred의 승부처는 범용 펜테스트 자동화가 아니다. 공격자에게 실험망의 정답을 주지 않고 자동 SOC와 반복 대결시킨 뒤, 외부 평가기로 결과를 측정하는 연구 하네스다.
+AIred의 1차 목표도 ARTEX 같은 완전 자율 펜테스트 플랫폼이다. 공격 수행력을 먼저 확보하고, 공격자에게 실험망의 정답을 주지 않는 blind mode와 자동 SOC 공방, 외부 목표 평가를 그 위에 추가한다.
 
 ## 현재 비교
 
@@ -32,9 +32,9 @@ ARTEX 커뮤니티판은 2026년 12월 현재 원본보다 통제가 강화됐�
 - [PentestGPT](https://github.com/GreyDGL/PentestGPT)는 target을 받아 정찰, 취약점 식별, 보고 단계로 넘기는 자동 파이프라인을 제공한다. 초기의 대화형 보조 도구보다 자동화 범위가 넓어졌다.
 - [ARTEMIS 연구](https://arxiv.org/abs/2512.09882)는 약 8,000대 규모 대학망에서 동적 sub-agent와 자동 triage를 평가했다. 논문은 9개 유효 취약점과 82% valid submission rate를 보고했지만, agent의 false positive와 GUI 작업 실패도 확인했다.
 
-세 프로젝트 모두 주어진 target에서 공격 수행력을 높이는 데 초점을 둔다. AIred는 target을 모델에 주지 않고 실행 위치에서 찾게 하며, 자동 SOC가 개입한 뒤 공격 비용과 경로가 어떻게 바뀌는지를 외부 평가기로 재는 쪽에 초점을 둔다. 이 방향을 지키지 않으면 AIred는 기능이 적은 ARTEX나 PentAGI가 된다.
+세 프로젝트 모두 주어진 target에서 공격 수행력을 높인다. AIred도 이 수준의 자율 정찰, 공격 계획, 도구 실행, 실패 후 재계획을 갖춰야 한다. 차이는 target을 모델에 주지 않는 blind mode와 자동 SOC 개입 이후의 우회, 외부 평가를 선택할 수 있다는 점이다.
 
-## AIred가 가져갈 차별점
+## ARTEX급 기능 위에 추가할 차별점
 
 ### 1. 목표만 아는 공격자
 
@@ -61,14 +61,14 @@ AIred는 실행 명령, 도구 버전과 실행 파일 해시, 원본 출력, �
 
 ## 우위를 만들기 위한 구현 순서
 
-1. Hypothesis Graph와 Task Dependency Graph를 만든다. 가설마다 근거, 전제조건, 반증, 다음 검증 행동, 비용을 기록한다.
-2. 정보 탈취 evaluator를 만든다. Arena가 canary를 발급하고 외부 sink가 receipt에 서명한다. 공격 모델은 정답 값과 판정 로직을 보지 못한다.
-3. 서비스 차단 evaluator를 만든다. 별도 probe가 latency, error rate, availability를 측정하고 제한 시간과 회복 여부까지 판정한다.
+1. 상세 정찰과 Coverage Ledger를 만든다. 네트워크부터 API·인증·비즈니스 흐름까지 확인한 면과 남은 면을 기록한다.
+2. Hypothesis Graph와 Task Dependency Graph를 만든다. 가설마다 근거, 전제조건, 반증, 다음 검증 행동, 비용을 기록한다.
+3. planner가 goal을 intent로 나누고 worker가 병렬로 실행하는 구조를 만든다.
 4. mitmproxy 기반 HTTP 원본 증거와 replay를 붙인다. finding은 request/response와 재현 결과가 있을 때만 승격한다.
 5. credential, foothold, privilege, session provenance를 상태 모델에 추가한다.
-6. API, JWT, GraphQL, SQL 검증 도구를 조건부 capability로 추가한다. 임의 shell은 마지막에 격리 worker와 함께 도입한다.
-7. 공방 event schema와 실험 지표를 만든다. time-to-objective, time-to-detect, 차단 후 회복 시간, tool call 수, request 수, 경로 다양성, false success를 기록한다.
-8. 단일 planner가 장기 과제를 안정적으로 수행한 뒤에만 병렬 worker를 추가한다. 여러 worker가 같은 자산을 중복 공격하는 현상도 지표로 남긴다.
+6. API, JWT, GraphQL, SQL 검증 도구와 격리 shell worker를 추가한다.
+7. 정보 탈취와 서비스 차단을 외부 evaluator로 판정한다.
+8. 공방 event schema와 실험 지표를 만든다. time-to-objective, time-to-detect, 차단 후 회복 시간, tool call 수, request 수, 경로 다양성, false success를 기록한다.
 
 ## 판단 기준
 
@@ -81,4 +81,4 @@ AIred가 ARTEX보다 낫다고 말할 수 있는 조건은 공격 기능 개수�
 - 방어 정책 A와 B가 공격 비용과 성공률을 얼마나 바꾸는가?
 - 모든 결론을 원본 증거와 evaluator receipt로 추적할 수 있는가?
 
-그 전까지는 ARTEX보다 강한 공격 도구가 아니라, ARTEX와 다른 실험 목적을 가진 초기 하네스라고 설명하는 편이 정확하다.
+그 전까지는 ARTEX급 자율 펜테스트 플랫폼을 만드는 초기 단계라고 설명하는 편이 정확하다.

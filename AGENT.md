@@ -1,6 +1,6 @@
 # 프로젝트 목표
 
-이 저장소는 랩실의 가상 쇼핑몰 환경을 대상으로 하는 자율 공격 에이전트 하네스를 구현한다. 에이전트는 `정보 탈취`, `서비스 차단`처럼 목표만 전달받는다. 대상 주소, 서비스, 취약점, 계정, 공격 순서는 알려주지 않는다. 시작 위치에서 네트워크와 웹 환경을 직접 관측하고 그 결과에 따라 다음 행동을 정한다.
+이 저장소는 랩실의 가상 쇼핑몰 환경을 대상으로 하는 ARTEX급 자율 펜테스트 플랫폼을 구현한다. 에이전트는 `정보 탈취`, `서비스 차단`처럼 목표만 전달받는다. 대상 주소, 서비스, 취약점, 계정, 공격 순서는 알려주지 않는다. 시작 위치에서 네트워크와 웹 환경을 상세히 정찰하고, 공격 경로를 계획하고, 실제 도구를 실행하고, 실패하면 우회하며 목표 달성 증거를 만든다.
 
 최종 시스템은 다음 순환을 반복한다.
 
@@ -86,12 +86,12 @@ Playwright storage state는 `mission_id/session` 단위로 분리하고 권한 `
 
 ## 이후 단계
 
-- V1.2 잔여: 관찰된 요소 click, screenshot·HAR, mitmproxy HTTP 원본 증거
-- V1.3: Hypothesis Graph, Task Dependency Graph, Critic, backtracking
-- V1.4: API, JWT, GraphQL 조건부 도구와 finding 검증기
-- V1.5: foothold, 자격증명, 내부망 피벗 상태 모델
-- V1.6: 목표별 독립 평가기와 제한형 서비스 차단 실행기
-- V1.7: replay, 실험 메트릭, 공격 경로 비교
+- V1.3: 상세 정찰, Coverage Ledger, Hypothesis Graph, intent queue, recon worker
+- V1.4: planner/worker 병렬 실행, raw HTTP, 관찰된 요소 click, finding 검증기
+- V1.5: API, JWT, GraphQL, SQL 검증 capability
+- V1.6: foothold, 자격증명, privilege, 내부망 피벗 상태 모델
+- V1.7: 목표별 독립 평가기와 제한형 서비스 차단 실행기
+- V1.8: 웹 UI/API, replay, 실험 메트릭, 공격 경로 비교
 
 ## 구현 규칙
 
@@ -116,14 +116,17 @@ Playwright storage state는 `mission_id/session` 단위로 분리하고 권한 `
 6. 공격 가설 검증과 목표 평가
 7. 멀티에이전트와 분산 실행
 
-## ARTEX와 다른 제품 방향
+## 제품 방향
 
-AIred를 범용 자율 펜테스트 콘솔의 복제품으로 만들지 않는다. ARTEX 계열은 목표와 대상 범위를 받아 다수 worker가 실제 공격 도구를 병렬 실행하는 운영 플랫폼이다. AIred는 자동 방어 에이전트와의 반복 공방을 측정하는 blind cyber-range adversary를 목표로 한다.
+AIred의 1차 목표는 ARTEX 같은 완전 자율 펜테스트 플랫폼이다. 목표 분해, 상세 정찰, 공격 가설, intent queue, 병렬 worker, 실제 도구 실행, 세션·자격증명·foothold 관리, 실패 후 우회, finding 검증과 보고를 갖춰야 한다.
+
+정찰은 한 번의 스캔 단계가 아니다. 자산 그래프에서 아직 확인하지 않은 면을 찾아 네트워크, 서비스, 웹, 브라우저, JavaScript, API, 인증·권한, 비즈니스 흐름 순으로 깊게 들어간다. 고정 시나리오를 실행하지 않고 관측 결과에 따라 다음 정찰과 공격 행동을 정한다. 상세 설계는 `docs/RECON_STRATEGY.md`를 따른다.
+
+ARTEX급 공격 기능 위에 다음 차별점을 추가한다.
 
 - 공격 모델은 목표와 직접 관측한 사실만 본다. Arena 범위, 토폴로지, 정답 경로, 방어 내부 상태는 보지 않는다.
-- 플래너의 종료 판단과 실제 목표 달성을 분리한다. 목표 달성은 공격자에게 보이지 않는 외부 평가기가 판정한다.
-- 동일 Arena snapshot, 모델, 도구 버전, 예산으로 replay할 수 있어야 한다.
-- 공격 성능뿐 아니라 탐지 여부, 방어 반응 이후의 재계획, 경로 다양성, 요청량과 시간을 측정한다.
-- 멀티에이전트 수보다 먼저 Hypothesis Graph, 전제조건, 반증, backtracking을 구현한다.
+- 자동 SOC의 차단 결과를 공격면에서 관측하고 다른 경로로 재계획한다.
+- 플래너의 종료 판단과 실제 목표 달성을 분리하고 외부 평가기로 검증한다.
+- 동일 Arena snapshot, 모델, 도구 버전, 예산으로 replay한다.
 
-현재 ARTEX 커뮤니티판보다 실제 공격 기능, 병렬성, 웹 트래픽 증거, UI는 부족하다. AIred의 우위는 아직 결과가 아니라 실험 설계에 있다. 외부 목표 평가기와 replay/metric 계층이 완성되기 전에는 ARTEX보다 우수하다고 표현하지 않는다. 상세 비교는 `docs/ARTEX_COMPARISON.md`를 따른다.
+현재 ARTEX 커뮤니티판보다 실제 공격 기능, 병렬성, 웹 트래픽 증거, UI가 부족하다. 우선 자율 펜테스트 기능을 따라잡고 그 위에 blind mode와 자동 SOC 공방을 얹는다. 상세 비교는 `docs/ARTEX_COMPARISON.md`를 따른다.

@@ -165,3 +165,4 @@ PYTHONPATH=src python3 -m offensive_agent \
 - `docs/V1_2_BROWSER.md`: 브라우저 세션과 네트워크 경계
 - `docs/EXPERIMENT_QUICKSTART.md`: Arena 프로필부터 `/goal` 실행까지의 실험 절차
 - `docs/ARTEX_COMPARISON.md`: ARTEX와의 현재 격차, AIred의 연구 포지셔닝과 개발 우선순위
+- `docs/RECON_STRATEGY.md`: 네트워크부터 API·인증 흐름까지 이어지는 상세 정찰과 coverage 설계
