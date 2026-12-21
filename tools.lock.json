@@ -1,21 +1,42 @@
 {
   "ffuf": {
+    "archive": "tar.gz",
+    "archive_member": "ffuf",
+    "sha256": "b2a3c725fcb9da175159682f54d6e9149f2905b00d84d155e7efc5d599975ceb",
     "source": "github.com/ffuf/ffuf/v2",
+    "url": "https://github.com/ffuf/ffuf/releases/download/v2.3.0/ffuf_2.3.0_linux_amd64.tar.gz",
     "version": "v2.3.0"
   },
   "httpx": {
+    "archive": "zip",
+    "archive_member": "httpx",
+    "sha256": "8abb0789135f08b6f22033a3dd0506e5ac921634c938cc6f1f72416ebe76e4ec",
     "source": "github.com/projectdiscovery/httpx/cmd/httpx",
+    "url": "https://github.com/projectdiscovery/httpx/releases/download/v1.13.0/httpx_1.13.0_linux_amd64.zip",
     "version": "v1.13.0"
   },
   "katana": {
+    "archive": "zip",
+    "archive_member": "katana",
+    "sha256": "143281b738bfc745469447930529c085ac84122cf5c94ed25ed54542f1a8f59f",
     "source": "github.com/projectdiscovery/katana/cmd/katana",
+    "url": "https://github.com/projectdiscovery/katana/releases/download/v1.9.0/katana_1.9.0_linux_amd64.zip",
     "version": "v1.9.0"
   },
+  "nmap": {
+    "source": "archive.ubuntu.com/ubuntu",
+    "version": "7.94+git20230807.3be01efb1+dfsg-3build2"
+  },
   "nuclei": {
+    "archive": "zip",
+    "archive_member": "nuclei",
+    "sha256": "ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6",
     "source": "github.com/projectdiscovery/nuclei/v3/cmd/nuclei",
+    "url": "https://github.com/projectdiscovery/nuclei/releases/download/v3.11.1/nuclei_3.11.1_linux_amd64.zip",
     "version": "v3.11.1"
   },
   "playwright": {
+    "runtime_packages": ["libnspr4", "libnss3"],
     "source": "pypi.org/project/playwright",
     "version": "1.66.0"
   }

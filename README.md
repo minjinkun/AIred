@@ -55,7 +55,7 @@ make test
 make doctor
 ```
 
-외부 도구는 `tools.lock.json`의 버전으로 고정했다. 최신 Go가 설치되어 있으면 아래 명령으로 httpx, Katana, ffuf, Nuclei를 설치할 수 있다. Nmap은 운영체제 패키지 관리자로 따로 설치한다.
+외부 도구는 `tools.lock.json`의 버전과 릴리스 SHA-256으로 고정했다. 아래 명령은 공식 릴리스에서 httpx, Katana, ffuf, Nuclei를 내려받아 사용자 경로에 설치한다. Go toolchain은 필요하지 않다. Nmap은 운영체제 패키지 관리자로 따로 설치한다.
 
 ```bash
 make install-tools
@@ -164,3 +164,4 @@ PYTHONPATH=src python3 -m offensive_agent \
 - `docs/V1_DESIGN.md`: 경계, 상태, 실패 처리 설계
 - `docs/V1_2_BROWSER.md`: 브라우저 세션과 네트워크 경계
 - `docs/EXPERIMENT_QUICKSTART.md`: Arena 프로필부터 `/goal` 실행까지의 실험 절차
+- `docs/ARTEX_COMPARISON.md`: ARTEX와의 현재 격차, AIred의 연구 포지셔닝과 개발 우선순위

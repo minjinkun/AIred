@@ -14,7 +14,7 @@ make install-tools
 make doctor PYTHON=.venv/bin/python
 ```
 
-`make install-tools`에는 현재 Go toolchain이 필요하다. Nmap과 Playwright의 Linux 라이브러리는 운영체제 패키지 관리자로 설치해야 한다. `doctor`에서 사용할 capability의 `available` 값이 `true`인지 확인한다.
+`make install-tools`는 `tools.lock.json`에 기록된 공식 릴리스와 SHA-256을 사용한다. Go toolchain은 필요하지 않다. Nmap과 Playwright의 Linux 라이브러리는 운영체제 패키지 관리자로 설치해야 한다. `doctor`에서 사용할 capability의 `available` 값이 `true`인지 확인한다.
 
 브라우저 설치는 다음 명령으로 처리한다. `--with-deps`가 시스템 패키지를 설치하므로 sudo 권한이 필요할 수 있다.
 
